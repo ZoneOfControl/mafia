@@ -68,4 +68,5 @@ fun main() {
     val pf = WebPlatform()
     val vm = GameViewModel(pf, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     ComposeViewport(document.body!!) { remember { vm }; MafiaApp(vm) }
+    document.getElementById("loading")?.remove()
 }

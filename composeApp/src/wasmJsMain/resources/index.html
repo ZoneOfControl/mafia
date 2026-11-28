@@ -2,10 +2,34 @@
 <html lang="uk">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Мафія</title>
-<style>html,body{margin:0;height:100%;background:#120d10;overflow:hidden}</style>
+<meta name="description" content="Онлайн-гра «Мафія» для компанії друзів">
+<meta name="theme-color" content="#0B0E1A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Мафія">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  html, body { margin: 0; height: 100%; background: #0B0E1A; overflow: hidden; overscroll-behavior: none; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #E3B65B; font: 600 20px -apple-system, system-ui, sans-serif; text-align: center; padding: 24px; gap: 16px; }
+  #loading img { width: 96px; height: 96px; border-radius: 22px; }
+  #loading small { color: #9A9AA8; font-weight: 400; font-size: 14px; max-width: 340px; display: none; }
+</style>
 <script type="application/javascript" src="mafia.js"></script>
 </head>
-<body></body>
+<body>
+<div id="loading">
+  <img src="icon-192.png" alt="">
+  <div>Мафія завантажується…</div>
+  <small id="slow">Якщо гра так і не відкрилась — онови браузер. На iPhone потрібна iOS 18.2 або новіша (Налаштування → Загальні → Оновлення ПЗ).</small>
+</div>
+<script>
+  setTimeout(function () { var s = document.getElementById('slow'); if (s) s.style.display = 'block'; }, 12000);
+</script>
+</body>
 </html>

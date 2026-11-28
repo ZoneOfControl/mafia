@@ -173,7 +173,7 @@ private fun MyRoleCard(vm: GameViewModel, r: Room) {
 @Composable
 private fun Choice(r: Room, id: String, selected: Boolean, onClick: () -> Unit, extra: String = "", accent: Color = Palette.gold) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp)
+        Modifier.fillMaxWidth().padding(vertical = 2.dp)
             .background(if (selected) accent.copy(alpha = .18f) else Color.White.copy(alpha = .04f), RoundedCornerShape(12.dp))
             .border(1.dp, if (selected) accent else Color.Transparent, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -299,15 +299,11 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
                 Logic.actors(g).forEach { id ->
                     val a = g.night[id]?.takeIf { it.phase == g.phase }
                     val role = g.role(id)!!
-                    val text = when {
-                        a == null || a.target.isBlank() -> "ще думає…"
-                        a.target2.isNotBlank() && a.target2 != SKIP -> "→ ${r.nameOf(a.target)}, ${r.nameOf(a.target2)}"
-                        else -> "→ ${r.nameOf(a.target)}"
-                    }
+                    val text = if (a == null || a.target.isBlank()) "ще думає…" else actionText(r, role, a)
                     Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(role.icon, null, tint = role.color, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("${r.nameOf(id)} (${role.title}) $text", style = MaterialTheme.typography.bodyMedium)
+                        Text("${r.nameOf(id)} (${role.title}): $text", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -326,6 +322,21 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
             Icon(Icons.Filled.SkipNext, null); Spacer(Modifier.width(8.dp)); Text(nextLabel(g))
         }
         Hint("Щоб вивести гравця з гри вручну, натисни на значок серця біля нього в списку.")
+    }
+}
+
+/** Опис нічного ходу для ведучого й глядачів. */
+private fun actionText(r: Room, role: Role, a: Action): String {
+    val t = r.nameOf(a.target)
+    val t2 = a.target2.takeIf { it.isNotBlank() && it != SKIP }?.let { r.nameOf(it) }
+    return when (role.act) {
+        NightAct.KILL, NightAct.KILL_SOLO -> "вбити $t"
+        NightAct.CHECK_SHERIFF_AND_KILL -> "вбити $t" + (t2?.let { ", перевірити $it" } ?: "")
+        NightAct.CHECK_MAFIA -> "перевірити $t"
+        NightAct.HEAL -> "лікувати $t"
+        NightAct.VISIT -> "іде до $t"
+        NightAct.COMPARE -> "порівняти $t і ${t2 ?: "…"}"
+        NightAct.NONE -> ""
     }
 }
 
@@ -369,7 +380,7 @@ private fun PlayersCard(vm: GameViewModel, r: Room) {
                         if (!dead && (g.state == State.VOTE || g.state == State.REVOTE))
                             g.votes[id]?.takeIf { it.phase == g.phase }?.let { add(if (it.target == SKIP) "утримався(лась)" else "голос: ${r.nameOf(it.target)}") }
                         if (!dead && g.state == State.NIGHT && r.omniscient(me))
-                            g.night[id]?.takeIf { it.phase == g.phase && it.target.isNotBlank() }?.let { add("→ ${r.nameOf(it.target)}") }
+                            g.night[id]?.takeIf { it.phase == g.phase && it.target.isNotBlank() }?.let { add(actionText(r, g.role(id)!!, it)) }
                         if (!dead && id in g.nominees && (g.state == State.DEFENSE || g.state == State.REVOTE)) add("на голосуванні")
                         if (vm.clock - (r.players[id]?.seen ?: 0) > 25_000 && id != me) add(if (id in r.players) "не на зв'язку" else "вийшов")
                     }

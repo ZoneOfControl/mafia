@@ -85,11 +85,12 @@ fun MafiaApp(vm: GameViewModel) = MafiaTheme {
             }
             vm.update?.let { UpdateBanner(vm, it) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    r == null -> MenuScreen(vm)
-                    r.game.state == State.LOBBY -> LobbyScreen(vm, r)
-                    else -> GameScreen(vm, r)
-                }
+                // Умова «лобі» рахується окремо: ланцюжок «r == null / r.game.state == ...» компілятор
+                // Kotlin/Wasm у production-збірці перетворював на switch по r і падав (illegal cast).
+                val lobby = r?.game?.inLobby ?: false
+                if (r == null) MenuScreen(vm)
+                else if (lobby) LobbyScreen(vm, r)
+                else GameScreen(vm, r)
                 vm.toast?.let { Toast(it) { vm.toast = null } }
             }
         }

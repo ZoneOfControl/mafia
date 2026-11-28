@@ -124,6 +124,7 @@ data class Game(
     fun alive(id: String) = id in roles && id !in dead
     val aliveIds get() = roles.keys.filter { it !in dead }.sorted()
     val inGame get() = state != State.LOBBY && state != State.OVER
+    val inLobby get() = state == State.LOBBY
 }
 
 @Serializable

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -101,7 +100,10 @@ fun TwoPane(r: Room, myId: String, mainTitle: String, main: @Composable () -> Un
                     Tab(tab == 0, { tab = 0 }, text = { Text(mainTitle) })
                     Tab(tab == 1, { tab = 1 }, text = {
                         val unread = (r.chat.size - seen).coerceAtLeast(0)
-                        if (unread > 0) BadgedBox({ Badge { Text("$unread") } }) { Text("Чат") } else Text("Чат")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Чат")
+                            if (unread > 0) { Spacer(Modifier.width(6.dp)); Badge { Text("$unread") } }
+                        }
                     })
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) { if (tab == 0) main() else chat() }

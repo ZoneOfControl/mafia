@@ -40,7 +40,10 @@ data class UpdateInfo(val versionCode: Int, val versionName: String, val url: St
 const val REPO_URL = "https://github.com/ZoneOfControl/mafia"
 const val WEB_URL = "https://zoneofcontrol.github.io/mafia/"
 
-val http = HttpClient {
+/** Рушій HTTP для платформи (явно, без пошуку через ServiceLoader — щоб R8 нічого не зламав). */
+expect fun httpClient(block: io.ktor.client.HttpClientConfig<*>.() -> Unit): HttpClient
+
+val http = httpClient {
     install(HttpTimeout) {
         connectTimeoutMillis = 10_000
         requestTimeoutMillis = 20_000

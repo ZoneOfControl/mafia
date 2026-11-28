@@ -1,0 +1,131 @@
+# Автозбірка при пуші коду в main:
+#  • Android — підписаний APK у update/Mafia.apk + update/version.json (гравцям приходить оновлення);
+#  • веб (для iPhone і будь-якого браузера) — на GitHub Pages;
+#  • Mac (Apple Silicon) — Mafia.dmg у Releases.
+# Щоб гравцям прийшло оновлення, перед пушем збільш appVersionCode / appVersionName у composeApp/build.gradle.kts.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "composeApp/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Що нового (покажеться гравцям)"
+        required: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GRADLE_VERSION: "8.14.3"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "${{ env.GRADLE_VERSION }}" }
+
+      - name: Відновити ключ підпису
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MAFIA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Немає секрету MAFIA_KEYSTORE_BASE64"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mafia.jks"
+
+      - name: Тести й збірка APK
+        env:
+          MAFIA_KEYSTORE_FILE: ${{ runner.temp }}/mafia.jks
+          MAFIA_STORE_PASSWORD: ${{ secrets.MAFIA_STORE_PASSWORD }}
+          MAFIA_KEY_PASSWORD: ${{ secrets.MAFIA_STORE_PASSWORD }}
+          MAFIA_KEY_ALIAS: mafia
+          MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
+        run: gradle :composeApp:desktopTest :composeApp:assembleRelease -PmafiaServer="$MAFIA_SERVER" --no-daemon
+
+      - name: Оновити update/
+        env:
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          code=$(grep -oP 'val appVersionCode\s*=\s*\K\d+' composeApp/build.gradle.kts)
+          name=$(grep -oP 'val appVersionName\s*=\s*"\K[^"]+' composeApp/build.gradle.kts)
+          cp composeApp/build/outputs/apk/release/composeApp-release.apk update/Mafia.apk
+          jq --argjson c "$code" --arg n "$name" --arg notes "$NOTES" \
+             '.versionCode=$c | .versionName=$n | (if $notes != "" then .notes=$notes else . end)' \
+             update/version.json > "$RUNNER_TEMP/v.json" && mv "$RUNNER_TEMP/v.json" update/version.json
+          echo "Версія $name ($code)"
+
+      - name: Опублікувати APK
+        run: |
+          rm -f "$RUNNER_TEMP/mafia.jks"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add update/
+          git diff --cached --quiet && { echo "Нічого не змінилось"; exit 0; }
+          git commit -m "Автозбірка APK $(jq -r .versionName update/version.json)"
+          git pull --rebase
+          git push
+
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "${{ env.GRADLE_VERSION }}" }
+      - name: Зібрати веб-версію
+        env:
+          MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
+        run: gradle :composeApp:wasmJsBrowserDistribution -PmafiaServer="$MAFIA_SERVER" --no-daemon
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: composeApp/build/dist/wasmJs/productionExecutable }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "${{ env.GRADLE_VERSION }}" }
+      - name: Зібрати застосунок
+        env:
+          MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
+        run: gradle :composeApp:createDistributable -PmafiaServer="$MAFIA_SERVER" --no-daemon
+      - name: Підписати локально й запакувати в .dmg
+        run: |
+          app=composeApp/build/compose/binaries/main/app/Mafia.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep "$app"
+          mkdir dmg && cp -R "$app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Мафія" -srcfolder dmg -ov -format UDZO Mafia.dmg
+          ls -lh Mafia.dmg
+      - name: Опублікувати в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(sed -n 's/.*val appVersionName *= *"\([^"]*\)".*/\1/p' composeApp/build.gradle.kts)
+          tag="v$name"
+          gh release view "$tag" >/dev/null 2>&1 || \
+            gh release create "$tag" --title "Мафія $name" --notes "Android: update/Mafia.apk у репозиторії. Веб: ${{ github.server_url }}/${{ github.repository }} → посилання в README. Mac (Apple Silicon): Mafia.dmg нижче."
+          gh release upload "$tag" Mafia.dmg --clobber
