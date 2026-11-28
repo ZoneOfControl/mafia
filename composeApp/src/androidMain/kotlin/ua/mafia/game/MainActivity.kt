@@ -13,7 +13,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.File
+import android.net.Uri
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -35,9 +35,10 @@ class AndroidGame(app: Application) : AndroidViewModel(app) {
 
 class AndroidPlatform(private val app: Application) : Platform {
     private val prefs = app.getSharedPreferences("mafia", Context.MODE_PRIVATE)
-    private var downloaded: File? = null
-
+    // Оновлення не встановлюються самі: застосунок лише відкриває посилання на новий APK у браузері.
+    // Так йому не потрібен дозвіл на встановлення інших застосунків, на який реагує Play Protect.
     override val updateKey = "apk"
+    override val updateLabel = "Завантажити"
 
     override fun load(key: String): String? = prefs.getString(key, null)
     override fun save(key: String, value: String?) {
@@ -69,10 +70,13 @@ class AndroidPlatform(private val app: Application) : Platform {
         }.apply { isDaemon = true }.start()
     }
 
-    override suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String? {
-        val f = downloaded?.takeIf { it.exists() } ?: Updater.download(app, info, progress).also { downloaded = it }
-        return if (Updater.install(app, f)) null
-        else "Дозволь «Мафії» встановлювати додатки (перемикач у налаштуваннях), повернись і натисни «Оновити» ще раз."
+    override suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String {
+        openUrl(info.url)
+        return "Завантажується нова версія. Відкрий завантажений файл і встанови його поверх старої."
+    }
+
+    override fun openUrl(url: String) {
+        app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
 

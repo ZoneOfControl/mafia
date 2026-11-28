@@ -65,6 +65,8 @@ class DesktopPlatform : Platform {
         line.drain(); line.close()
     }
 
+    override fun openUrl(url: String) { runCatching { Desktop.getDesktop().browse(URI(url)) } }
+
     override suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String? = withContext(Dispatchers.IO) {
         progress(1f)
         runCatching { Desktop.getDesktop().browse(URI(info.url)) }

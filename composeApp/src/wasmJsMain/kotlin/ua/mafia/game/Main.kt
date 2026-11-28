@@ -20,6 +20,8 @@ private fun jsShare(text: String): Boolean = js("""{
     return false;
 }""")
 
+private fun jsOpen(url: String): Unit = js("{ window.open(url, '_blank', 'noopener'); }")
+
 private fun jsBeep(notes: String): Unit = js("""{
     try {
         var C = window.__mafiaAudio || (window.__mafiaAudio = new (window.AudioContext || window.webkitAudioContext)());
@@ -61,6 +63,8 @@ class WebPlatform : Platform {
     override fun sound(s: Sound) = jsBeep(s.notes.joinToString(",") { "${it.first}:${it.second}" })
 
     override fun startRoom(): String? = room
+
+    override fun openUrl(url: String) = jsOpen(url)
 }
 
 @OptIn(ExperimentalComposeUiApi::class)

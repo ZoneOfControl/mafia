@@ -195,6 +195,7 @@ private fun MenuScreen(vm: GameViewModel) {
                 }
             }
             RulesButton()
+            TextButton({ vm.pf.openUrl(PRIVACY_URL) }) { Text("Конфіденційність", color = Palette.muted) }
         }
     }
 }

@@ -26,6 +26,9 @@ interface Platform {
 
     fun sound(s: Sound) {}
 
+    /** Відкрити посилання в браузері. */
+    fun openUrl(url: String) {}
+
     /** Код кімнати, з яким відкрили застосунок (посилання-запрошення у вебі). */
     fun startRoom(): String? = null
 
@@ -39,6 +42,7 @@ data class UpdateInfo(val versionCode: Int, val versionName: String, val url: St
 
 const val REPO_URL = "https://github.com/ZoneOfControl/mafia"
 const val WEB_URL = "https://zoneofcontrol.github.io/mafia/"
+const val PRIVACY_URL = "https://github.com/ZoneOfControl/mafia/blob/main/PRIVACY.md"
 
 /** Рушій HTTP для платформи (явно, без пошуку через ServiceLoader — щоб R8 нічого не зламав). */
 expect fun httpClient(block: io.ktor.client.HttpClientConfig<*>.() -> Unit): HttpClient

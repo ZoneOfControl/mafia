@@ -3,7 +3,7 @@
 Онлайн-гра **«Мафія»** для компанії друзів. Кожен грає зі свого пристрою: Android, Mac або просто в браузері (зокрема на iPhone). Обговорення — у чаті гри, у мафії свій таємний чат. Вести гру може застосунок або один з гравців.
 
 **[▶ Грати в браузері (iPhone, будь-який телефон чи комп'ютер)](https://zoneofcontrol.github.io/mafia/)**
-**[⬇ Android (APK)](https://github.com/ZoneOfControl/mafia/raw/main/update/Mafia.apk)** · Android 8.0 і новіші · оновлюється сам
+**[⬇ Android (APK)](https://github.com/ZoneOfControl/mafia/raw/main/update/Mafia.apk)** · Android 8.0 і новіші
 **[⬇ Mac (DMG)](https://github.com/ZoneOfControl/mafia/releases/latest/download/Mafia.dmg)** · Mac з процесором Apple (M1 і новіші)
 
 Телефони, Маки й браузери грають разом у тих самих кімнатах.
@@ -52,7 +52,9 @@
 **Android**
 1. Відкрий на телефоні [це посилання](https://github.com/ZoneOfControl/mafia/raw/main/update/Mafia.apk) — почнеться завантаження.
 2. Відкрий завантажений файл. Якщо Android попросить, дозволь встановлення з цього джерела.
-3. Готово. Далі застосунок оновлюється сам.
+3. Готово. Коли вийде нова версія, застосунок покаже кнопку «Завантажити» — відкрий завантажений файл і встанови поверх старої.
+
+Якщо Play Protect попередить про невідомий застосунок — натисни «Надіслати на перевірку», а потім встанови. Застосунок просить лише доступ до інтернету. Деталі — у [PRIVACY.md](PRIVACY.md).
 
 **Mac**
 1. Завантаж [Mafia.dmg](https://github.com/ZoneOfControl/mafia/releases/latest/download/Mafia.dmg), відкрий його й перетягни «Мафію» у «Програми».
@@ -76,7 +78,7 @@
 ### Як випустити оновлення
 1. Збільш `appVersionCode` і `appVersionName` у `composeApp/build.gradle.kts`.
 2. Запуш у `main`. GitHub Actions сам:
-   - збере й підпише APK, покладе в `update/Mafia.apk` і оновить `update/version.json` — гравцям на Android прийде оновлення;
+   - збере й підпише APK, покладе в `update/Mafia.apk` і оновить `update/version.json` — гравці на Android побачать кнопку «Завантажити»;
    - опублікує веб-версію на GitHub Pages;
    - збере `Mafia.dmg` і викладе в Releases як `v<версія>`.
 

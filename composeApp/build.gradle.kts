@@ -11,8 +11,8 @@ plugins {
 }
 
 // Версія — одна на всі платформи. Щоб гравцям прийшло оновлення, збільш обидва числа.
-val appVersionCode = 1
-val appVersionName = "1.0"
+val appVersionCode = 2
+val appVersionName = "1.1"
 
 // Адресу Firebase "вшиваємо" при збірці: gradle ... -PmafiaServer=https://...
 val defaultServer = (project.findProperty("mafiaServer") as String?)?.trim() ?: ""
@@ -68,7 +68,6 @@ kotlin {
             implementation("androidx.activity:activity-compose:1.10.1")
             implementation("androidx.core:core-ktx:1.16.0")
             implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
-            implementation("com.squareup.okhttp3:okhttp:4.12.0")
             implementation("io.ktor:ktor-client-okhttp:3.3.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
         }
@@ -87,11 +86,11 @@ kotlin {
 
 android {
     namespace = "ua.mafia.game"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "ua.mafia.game"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
     }

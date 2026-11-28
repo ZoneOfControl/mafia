@@ -71,6 +71,7 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Запросити друзів") }, { menu = false; vm.share() }, leadingIcon = { Icon(Icons.Filled.Share, null) })
                 DropdownMenuItem({ Text("Правила й ролі") }, { menu = false; rules = true })
+                DropdownMenuItem({ Text("Конфіденційність") }, { menu = false; vm.pf.openUrl(PRIVACY_URL) })
                 DropdownMenuItem({ Text(if (vm.soundOn) "Вимкнути звук" else "Увімкнути звук") }, { menu = false; vm.toggleSound() })
                 DropdownMenuItem({ Text("Вийти з кімнати") }, { menu = false; vm.leave() },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) })
