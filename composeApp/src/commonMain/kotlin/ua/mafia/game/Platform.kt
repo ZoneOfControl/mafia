@@ -1,0 +1,82 @@
+package ua.mafia.game
+
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/** Те, що відрізняється між Android, Mac і браузером. Решта коду спільна. */
+interface Platform {
+    /** Ключ у version.json з посиланням на оновлення (null — оновлювати не треба, як у вебі). */
+    val updateKey: String?
+    val updateLabel: String get() = "Оновити"
+    val isWeb: Boolean get() = false
+
+    fun load(key: String): String?
+    fun save(key: String, value: String?)
+
+    /** Поділитися запрошенням. Повертає повідомлення для гравця або null. */
+    fun share(text: String): String?
+
+    fun sound(s: Sound) {}
+
+    /** Код кімнати, з яким відкрили застосунок (посилання-запрошення у вебі). */
+    fun startRoom(): String? = null
+
+    /** Встановити оновлення. Повертає текст для гравця або null. */
+    suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String? = null
+}
+
+enum class Sound { NIGHT, DAY, VOTE, DEATH, TURN, WIN }
+
+data class UpdateInfo(val versionCode: Int, val versionName: String, val url: String, val notes: String)
+
+const val REPO_URL = "https://github.com/ZoneOfControl/mafia"
+const val WEB_URL = "https://zoneofcontrol.github.io/mafia/"
+
+val http = HttpClient {
+    install(HttpTimeout) {
+        connectTimeoutMillis = 10_000
+        requestTimeoutMillis = 20_000
+    }
+    expectSuccess = false
+}
+
+/** Перевірка оновлень: читає version.json з GitHub. */
+object UpdateCheck {
+    const val VERSION_URL = "https://raw.githubusercontent.com/ZoneOfControl/mafia/main/update/version.json"
+
+    suspend fun check(pf: Platform): UpdateInfo? {
+        val key = pf.updateKey ?: return null
+        val r = http.get("$VERSION_URL?t=${now() / 60000}") { header("Cache-Control", "no-cache") }
+        if (!r.status.isSuccess()) return null
+        val o = json.parseToJsonElement(r.bodyAsText()).jsonObject
+        fun s(k: String) = o[k]?.jsonPrimitive?.content ?: ""
+        val info = UpdateInfo(
+            versionCode = o["versionCode"]?.jsonPrimitive?.intOrNull ?: 0,
+            versionName = s("versionName"),
+            url = s(key),
+            notes = s("notes"),
+        )
+        return if (info.versionCode > BuildInfo.VERSION_CODE && info.url.isNotBlank()) info else null
+    }
+}
+
+/** Поточний час у мс (однаково на всіх платформах). */
+fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+/** Ноти сигналу: частота (Гц, 0 — пауза) і тривалість (мс). */
+val Sound.notes: List<Pair<Int, Int>> get() = when (this) {
+    Sound.NIGHT -> listOf(523 to 160, 392 to 160, 330 to 160, 262 to 360)
+    Sound.DAY -> listOf(523 to 120, 659 to 120, 784 to 220)
+    Sound.VOTE -> listOf(880 to 110, 0 to 60, 880 to 160)
+    Sound.DEATH -> listOf(392 to 220, 311 to 220, 233 to 420)
+    Sound.TURN -> listOf(988 to 90, 1319 to 140)
+    Sound.WIN -> listOf(523 to 120, 659 to 120, 784 to 120, 1047 to 360)
+}

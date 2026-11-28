@@ -1,0 +1,427 @@
+package ua.mafia.game
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.random.Random
+
+/** Стан застосунку і всі дії гравця. Спільний для Android, Mac і вебу. */
+class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
+    val myId: String = pf.load("id") ?: randomId().also { pf.save("id", it) }
+
+    var name by mutableStateOf(pf.load("name") ?: "")
+        private set
+    var server by mutableStateOf(pf.load("server")?.takeIf { BuildInfo.DEFAULT_SERVER.isBlank() } ?: BuildInfo.DEFAULT_SERVER)
+        private set
+    val serverFixed get() = BuildInfo.DEFAULT_SERVER.isNotBlank()
+
+    var joinCode by mutableStateOf(pf.startRoom() ?: "")
+    var code by mutableStateOf<String?>(null)
+        private set
+    var room by mutableStateOf<Room?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var toast by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+        private set
+    var offline by mutableStateOf(false)
+        private set
+    var soundOn by mutableStateOf(pf.load("sound") != "off")
+        private set
+    /** Годинник для таймерів: оновлюється щосекунди. */
+    var clock by mutableStateOf(now())
+        private set
+
+    var update by mutableStateOf<UpdateInfo?>(null)
+        private set
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+
+    private var poll: Job? = null
+    private var lastBeat = 0L
+    private var advancedPhase = ""
+
+    init {
+        scope.launch { while (isActive) { clock = now(); delay(1000) } }
+        // Повернення в незакінчену гру після перезапуску
+        val last = pf.load("room")
+        val link = pf.startRoom()
+        if (link != null && name.isNotBlank()) join(link)
+        else if (last != null) launchBusy(quiet = true) {
+            val r = repo().getRoom(last)
+            if (r != null && myId in r.players) enter(last) else pf.save("room", null)
+        }
+        checkUpdate()
+    }
+
+    private fun repo() = Repo(server)
+
+    fun updateName(v: String) { name = v.take(20); pf.save("name", name.trim().ifEmpty { null }) }
+    fun updateServer(v: String) { server = v.trim(); pf.save("server", server.ifEmpty { null }) }
+    fun toggleSound() { soundOn = !soundOn; pf.save("sound", if (soundOn) null else "off") }
+    private fun sound(s: Sound) { if (soundOn) runCatching { pf.sound(s) } }
+
+    // ---------- Оновлення ----------
+
+    private fun checkUpdate() {
+        if (pf.updateKey == null) return
+        scope.launch { runCatching { UpdateCheck.check(pf) }.getOrNull()?.let { update = it } }
+    }
+
+    fun dismissUpdate() { update = null }
+
+    fun installUpdate() {
+        val info = update ?: return
+        if (updateProgress != null) return
+        scope.launch {
+            updateProgress = 0f
+            val msg = runCatching { pf.install(info) { updateProgress = it } }
+                .getOrElse { "Не вдалося оновитись: ${it.message}" }
+            updateProgress = null
+            if (msg != null) toast = msg
+        }
+    }
+
+    // ---------- Кімнати ----------
+
+    private fun checkInput(): Boolean {
+        if (name.isBlank()) { error = "Спершу введи своє ім'я."; return false }
+        if (Repo.normalizeServer(server).isBlank()) { error = "Не вказано адресу сервера (Firebase)."; return false }
+        return true
+    }
+
+    private fun launchBusy(quiet: Boolean = false, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try { block() } catch (e: Throwable) {
+                if (!quiet) error = (e as? ServerError)?.message ?: "Немає зв'язку з сервером. Перевір інтернет."
+            } finally { busy = false }
+        }
+    }
+
+    private fun me(t: Long = now()) = Player(name = name.trim(), joined = t, seen = t)
+
+    fun create() {
+        if (!checkInput()) return
+        launchBusy {
+            val r = repo()
+            var c: String
+            do { c = Random.nextInt(10000, 100000).toString() } while (r.exists(c))
+            val t = now()
+            r.putRoom(c, Room(
+                name = RoomNames.random(), host = myId, created = t,
+                players = mapOf(myId to me(t)),
+                settings = Settings(narratorId = myId),
+                chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
+            ))
+            enter(c)
+        }
+    }
+
+    fun join(input: String = joinCode) {
+        val c = input.filter { it.isDigit() }
+        if (c.length != 5) { error = "Код кімнати — 5 цифр."; return }
+        if (!checkInput()) return
+        launchBusy {
+            val r = repo()
+            val rm = r.getRoom(c) ?: run { error = "Кімнату $c не знайдено."; return@launchBusy }
+            if (myId !in rm.players) {
+                if (rm.players.size >= MAX_PLAYERS + 1) { error = "Кімната повна."; return@launchBusy }
+                val t = now()
+                r.patch(c, mapOf(
+                    "players/$myId" to enc(Player.serializer(), me(t)),
+                    "chat/${msgKey(t)}" to enc(Msg.serializer(), Msg(text = "${name.trim()} заходить у кімнату" +
+                        (if (rm.game.inGame) " (дивитиметься гру до наступної партії)." else "."), t = t, ch = Channel.SYS)),
+                ))
+            } else if (rm.players[myId]?.name != name.trim()) {
+                r.patch(c, mapOf("players/$myId/name" to JsonPrimitive(name.trim())))
+            }
+            enter(c)
+        }
+    }
+
+    private suspend fun enter(c: String) {
+        code = c
+        joinCode = c
+        pf.save("room", c)
+        room = repo().getRoom(c)
+        startPolling()
+    }
+
+    private fun exit(msg: String? = null) {
+        poll?.cancel(); poll = null
+        code = null; room = null
+        pf.save("room", null)
+        advancedPhase = ""
+        if (msg != null) toast = msg
+    }
+
+    fun leave() {
+        val c = code ?: return
+        val r = room
+        exit()
+        if (r == null) return
+        scope.launch {
+            runCatching {
+                val others = r.players.keys - myId
+                if (others.isEmpty()) { repo().deleteRoom(c); return@launch }
+                val p = mutableMapOf<String, JsonElement?>("players/$myId" to null)
+                if (r.host == myId) p["host"] = JsonPrimitive(others.minBy { r.players[it]!!.joined })
+                if (r.game.inGame && r.game.alive(myId)) p["game"] = enc(Game.serializer(), Logic.left(r, myId))
+                val t = now()
+                p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = "${r.nameOf(myId)} виходить з кімнати.", t = t, ch = Channel.SYS))
+                repo().patch(c, p)
+            }
+        }
+    }
+
+    fun closeRoom() {
+        val c = code ?: return
+        if (room?.host != myId) return
+        exit()
+        scope.launch { runCatching { repo().deleteRoom(c) } }
+    }
+
+    fun share() {
+        val c = code ?: return
+        val r = room ?: return
+        val msg = pf.share("Заходь грати в Мафію! Кімната «${r.name}», код $c\n${WEB_URL}?room=$c")
+        if (msg != null) toast = msg
+    }
+
+    // ---------- Синхронізація ----------
+
+    private fun startPolling() {
+        poll?.cancel()
+        poll = scope.launch {
+            while (isActive) {
+                val c = code ?: break
+                try {
+                    val r = repo().getRoom(c)
+                    offline = false
+                    if (r == null) { exit("Кімнату закрито."); break }
+                    if (myId !in r.players) { exit("Тебе прибрали з кімнати."); break }
+                    onRoom(r)
+                    beat(c, r)
+                    tick(c, r)
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    offline = true
+                }
+                delay(1200)
+            }
+        }
+    }
+
+    private fun onRoom(r: Room) {
+        val old = room
+        room = r
+        if (old == null) return
+        val a = old.game
+        val b = r.game
+        if (a.phase != b.phase) when (b.state) {
+            State.NIGHT -> sound(Sound.NIGHT)
+            State.DAY -> sound(if (b.dead.size > a.dead.size) Sound.DEATH else Sound.DAY)
+            State.VOTE, State.REVOTE -> sound(Sound.VOTE)
+            State.DEFENSE -> sound(Sound.TURN)
+            State.OVER -> sound(Sound.WIN)
+        } else if (b.dead.size > a.dead.size) sound(Sound.DEATH)
+    }
+
+    private suspend fun beat(c: String, r: Room) {
+        val t = now()
+        if (t - lastBeat < 5000) return
+        lastBeat = t
+        repo().patch(c, mapOf("players/$myId/seen" to JsonPrimitive(t)))
+    }
+
+    /** Хто зараз «крутить» гру: власник кімнати, а якщо він зник — найдавніший гравець на зв'язку. */
+    private fun driver(r: Room, t: Long): String? {
+        fun fresh(id: String) = (r.players[id]?.let { t - it.seen < 25_000 } ?: false) || id == myId
+        if (r.host in r.players && fresh(r.host)) return r.host
+        return r.players.entries.filter { fresh(it.key) }.minByOrNull { it.value.joined }?.key
+    }
+
+    private suspend fun tick(c: String, r: Room) {
+        val t = now()
+        if (driver(r, t) != myId) return
+        if (r.host != myId) repo().patch(c, mapOf("host" to JsonPrimitive(myId)))
+        if (Logic.shouldAdvance(r, t) && advancedPhase != r.game.phase) {
+            advancedPhase = r.game.phase
+            writeGame(c, Logic.advance(r, t))
+        }
+    }
+
+    private suspend fun writeGame(c: String, g: Game, extra: Map<String, JsonElement?> = emptyMap()) {
+        val t = now()
+        val p = mutableMapOf<String, JsonElement?>("game" to enc(Game.serializer(), g))
+        if (g.news.isNotBlank() && g.news != room?.game?.news) {
+            p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = g.news, t = t, ch = Channel.SYS))
+        }
+        p.putAll(extra)
+        repo().patch(c, p)
+        room = room?.copy(game = g)
+    }
+
+    /** Записати зміну й одразу показати її в себе. */
+    private fun act(changes: Map<String, JsonElement?>, local: (Room) -> Room) {
+        val c = code ?: return
+        room = room?.let(local)
+        scope.launch {
+            runCatching { repo().patch(c, changes) }.onFailure { error = "Не вдалося надіслати. Перевір інтернет." }
+        }
+    }
+
+    // ---------- Дії гравця ----------
+
+    fun nightAct(target: String, target2: String = "") {
+        val g = room?.game ?: return
+        if (g.state != State.NIGHT || !g.alive(myId)) return
+        val a = Action(g.phase, target, target2)
+        act(mapOf("game/night/$myId" to enc(Action.serializer(), a))) { it.copy(game = it.game.copy(night = it.game.night + (myId to a))) }
+    }
+
+    fun vote(target: String) {
+        val g = room?.game ?: return
+        if (g.state != State.VOTE && g.state != State.REVOTE || !g.alive(myId)) return
+        val a = Action(g.phase, target)
+        act(mapOf("game/votes/$myId" to enc(Action.serializer(), a))) { it.copy(game = it.game.copy(votes = it.game.votes + (myId to a))) }
+    }
+
+    fun ready() {
+        val g = room?.game ?: return
+        act(mapOf("game/ready/$myId" to JsonPrimitive(g.phase))) { it.copy(game = it.game.copy(ready = it.game.ready + (myId to g.phase))) }
+    }
+
+    fun send(text: String, ch: String) {
+        val tx = text.trim().take(500)
+        if (tx.isEmpty()) return
+        val t = now()
+        val m = Msg(from = myId, name = name.trim(), text = tx, t = t, ch = ch)
+        val k = msgKey(t)
+        act(mapOf("chat/$k" to enc(Msg.serializer(), m))) { it.copy(chat = it.chat + (k to m)) }
+    }
+
+    // ---------- Власник кімнати / ведучий ----------
+
+    val isHost get() = room?.host == myId
+    val isNarrator get() = room?.let { it.settings.human && it.narrator == myId } ?: false
+
+    fun setSettings(s: Settings) {
+        if (!isHost || room?.game?.inGame == true) return
+        act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
+    }
+
+    fun kick(id: String) {
+        val r = room ?: return
+        if (!isHost || id == myId || r.game.inGame) return
+        act(mapOf("players/$id" to null)) { it.copy(players = it.players - id) }
+    }
+
+    fun start() {
+        val r = room ?: return
+        val c = code ?: return
+        if (!isHost) return
+        Logic.startError(r)?.let { error = it; return }
+        launchBusy {
+            val t = now()
+            // Фіксуємо ролі, якими реально граємо, і чистимо чат перед партією
+            val s = Logic.effective(r)
+            val g = Logic.start(r.copy(settings = s), t)
+            repo().patch(c, mapOf("settings" to enc(Settings.serializer(), s), "chat" to null))
+            room = r.copy(settings = s, chat = emptyMap())
+            writeGame(c, g)
+        }
+    }
+
+    /** Ведучий-людина: наступна фаза. */
+    fun next() {
+        val r = room ?: return
+        val c = code ?: return
+        if (!isNarrator || !r.game.inGame) return
+        launchBusy {
+            advancedPhase = r.game.phase
+            writeGame(c, Logic.advance(r, now()))
+        }
+    }
+
+    fun toggleDead(id: String) {
+        val r = room ?: return
+        val c = code ?: return
+        if (!isNarrator || !r.game.inGame) return
+        launchBusy { writeGame(c, Logic.toggleDead(r, id)) }
+    }
+
+    fun newGame() {
+        val c = code ?: return
+        if (!isHost) return
+        launchBusy { writeGame(c, Game(news = "Нова партія! Власник кімнати налаштовує ролі.")) }
+    }
+
+    companion object {
+        private const val ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+        fun randomId() = (1..12).map { ALPHABET.random() }.joinToString("")
+        private fun msgKey(t: Long) = t.toString().padStart(14, '0') + "_" + (1..4).map { ALPHABET.random() }.joinToString("")
+        private fun <T> enc(s: kotlinx.serialization.KSerializer<T>, v: T): JsonElement = json.encodeToJsonElement(s, v)
+    }
+}
+
+// ---------- Хто що бачить ----------
+
+/** Чи бачить [viewer] роль гравця [target]. */
+fun Room.canSeeRole(viewer: String, target: String): Boolean {
+    val g = game
+    if (g.state == State.OVER) return true
+    if (!g.inGame) return false
+    if (viewer == target) return true
+    if (settings.human && viewer == narrator) return true
+    val vr = g.role(viewer) ?: return true          // глядач
+    if (!g.alive(viewer)) return true                // загиблі дивляться гру з усіма ролями
+    if (vr.isMafia && g.role(target)?.isMafia == true) return true
+    if (target in g.dead && settings.openRoles) return true
+    return false
+}
+
+/** Чи бачить гравець усе (ведучий, загиблий, глядач). */
+fun Room.omniscient(viewer: String): Boolean {
+    val g = game
+    if (!g.inGame) return false
+    return (settings.human && viewer == narrator) || g.role(viewer) == null || !g.alive(viewer)
+}
+
+fun Room.readable(viewer: String): List<String> {
+    val g = game
+    if (!g.inGame) return listOf(Channel.ALL)
+    return buildList {
+        add(Channel.ALL)
+        if (omniscient(viewer) || g.role(viewer)?.isMafia == true) add(Channel.MAFIA)
+        if (omniscient(viewer)) add(Channel.DEAD)
+    }
+}
+
+/** Канал, у який гравець може писати, або причина, чому не може. */
+fun Room.writable(viewer: String, ch: String): String? {
+    val g = game
+    if (!g.inGame) return if (ch == Channel.ALL) null else "Цей чат лише для гри."
+    val narr = settings.human && viewer == narrator
+    if (narr) return if (ch == Channel.ALL) null else "Ведучий пише в загальний чат."
+    val role = g.role(viewer)
+    if (role == null || !g.alive(viewer)) return if (ch == Channel.DEAD) null else "Ти вибув(ла) — пиши в чат вибулих."
+    return when (ch) {
+        Channel.MAFIA -> if (role.isMafia) null else "Цей чат лише для мафії."
+        Channel.DEAD -> "Чат вибулих."
+        else -> when (g.state) {
+            State.NIGHT -> "Ніч: місто спить, загальний чат мовчить."
+            State.DEFENSE -> if (viewer in g.nominees) null else "Зараз слово мають лише ${g.nominees.keys.joinToString { nameOf(it) }}."
+            else -> null
+        }
+    }
+}

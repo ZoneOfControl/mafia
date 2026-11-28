@@ -1,0 +1,167 @@
+package ua.mafia.game
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** Сторона, за яку грає роль. */
+enum class Team(val title: String) {
+    TOWN("Мирні"), MAFIA("Мафія"), MANIAC("Маніяк")
+}
+
+/** Дія ролі вночі. */
+enum class NightAct { NONE, KILL, CHECK_MAFIA, CHECK_SHERIFF_AND_KILL, HEAL, VISIT, KILL_SOLO, COMPARE }
+
+enum class Role(
+    val title: String,
+    val team: Team,
+    val act: NightAct,
+    val about: String,
+) {
+    CIVILIAN("Мирний", Team.TOWN, NightAct.NONE,
+        "Вночі спиш. Удень шукай мафію в чаті й голосуй проти неї."),
+    MAFIA("Мафія", Team.MAFIA, NightAct.KILL,
+        "Вночі разом з іншою мафією обираєш жертву (у вас свій таємний чат). Удень прикидайся мирним."),
+    DON("Дон", Team.MAFIA, NightAct.CHECK_SHERIFF_AND_KILL,
+        "Голова мафії. Голосуєш за жертву разом з мафією (при нічиїй вирішує твій голос) і щоночі шукаєш Шерифа."),
+    SHERIFF("Шериф", Team.TOWN, NightAct.CHECK_MAFIA,
+        "Щоночі перевіряєш одного гравця: мафія він чи ні. Дона бачиш як мафію, Маніяка — як не мафію."),
+    DOCTOR("Лікар", Team.TOWN, NightAct.HEAL,
+        "Щоночі лікуєш одного гравця: якщо в нього стріляли, він виживе. Двічі поспіль одного не можна, себе — лише раз за гру."),
+    LOVER("Коханка", Team.TOWN, NightAct.VISIT,
+        "Щоночі приходиш до гравця: цієї ночі його дія не спрацює, а вдень у нього алібі — за нього не можна голосувати. Двічі поспіль до одного не можна."),
+    MANIAC("Маніяк", Team.MANIAC, NightAct.KILL_SOLO,
+        "Граєш сам за себе: щоночі вбиваєш кого хочеш. Виграєш, якщо залишишся сам на сам з одним гравцем."),
+    JOURNALIST("Журналіст", Team.TOWN, NightAct.COMPARE,
+        "Щоночі обираєш двох гравців і дізнаєшся, чи грають вони за одну сторону."),
+    ;
+
+    val isMafia get() = team == Team.MAFIA
+}
+
+object State {
+    const val LOBBY = "lobby"
+    const val NIGHT = "night"
+    const val DAY = "day"
+    const val VOTE = "vote"
+    const val DEFENSE = "defense"
+    const val REVOTE = "revote"
+    const val OVER = "over"
+}
+
+const val SKIP = "-"
+const val NOBODY = "NOBODY"
+const val MIN_PLAYERS = 4
+const val MAX_PLAYERS = 20
+
+@Serializable
+data class Player(
+    val name: String = "",
+    val joined: Long = 0,
+    /** Останній «пульс» гравця: застосунок оновлює його кожні кілька секунд. */
+    val seen: Long = 0,
+)
+
+@Serializable
+data class Settings(
+    /** Ведучий — людина (інакше веде застосунок). */
+    val human: Boolean = false,
+    val narratorId: String = "",
+    /** Ролі рахуються самі від кількості гравців. */
+    val auto: Boolean = true,
+    val mafia: Int = 1,
+    val don: Boolean = false,
+    val sheriff: Boolean = true,
+    val doctor: Boolean = true,
+    val lover: Boolean = false,
+    val maniac: Boolean = false,
+    val journalist: Boolean = false,
+    /** Показувати роль загиблого. */
+    val openRoles: Boolean = true,
+    val nightSec: Int = 45,
+    val daySec: Int = 120,
+    val voteSec: Int = 30,
+    val defenseSec: Int = 40,
+)
+
+/** Нічна дія або голос гравця. phase — фаза, до якої вона належить (старі ігноруються). */
+@Serializable
+data class Action(
+    val phase: String = "",
+    val target: String = "",
+    val target2: String = "",
+)
+
+@Serializable
+data class Game(
+    val state: String = State.LOBBY,
+    val round: Int = 0,
+    val phase: String = "",
+    /** Час завершення фази (мс). */
+    val phaseEnd: Long = 0,
+    val roles: Map<String, String> = emptyMap(),
+    /** Загиблі: id → номер дня/ночі, коли вибув. */
+    val dead: Map<String, Int> = emptyMap(),
+    val night: Map<String, Action> = emptyMap(),
+    val votes: Map<String, Action> = emptyMap(),
+    /** Готові завершити обговорення: id → фаза. */
+    val ready: Map<String, String> = emptyMap(),
+    /** Кандидати на переголосування. */
+    val nominees: Map<String, Boolean> = emptyMap(),
+    /** У кого сьогодні алібі від Коханки. */
+    val alibi: String = "",
+    val lastHeal: String = "",
+    val selfHealUsed: Boolean = false,
+    val lastVisit: String = "",
+    /** Головна новина, що показується на початку фази. */
+    val news: String = "",
+    /** Особисті результати перевірок: id → (ключ → текст). */
+    val notes: Map<String, Map<String, String>> = emptyMap(),
+    /** Публічний журнал: ключ (для сортування) → текст. */
+    val log: Map<String, String> = emptyMap(),
+    val winner: String = "",
+) {
+    fun role(id: String): Role? = roles[id]?.let { r -> Role.entries.firstOrNull { it.name == r } }
+    fun alive(id: String) = id in roles && id !in dead
+    val aliveIds get() = roles.keys.filter { it !in dead }.sorted()
+    val inGame get() = state != State.LOBBY && state != State.OVER
+}
+
+@Serializable
+data class Msg(
+    val from: String = "",
+    val name: String = "",
+    val text: String = "",
+    val t: Long = 0,
+    /** Канал: all / mafia / dead / sys. */
+    val ch: String = "all",
+)
+
+@Serializable
+data class Room(
+    val name: String = "",
+    val host: String = "",
+    val created: Long = 0,
+    val players: Map<String, Player> = emptyMap(),
+    val settings: Settings = Settings(),
+    val game: Game = Game(),
+    val chat: Map<String, Msg> = emptyMap(),
+) {
+    fun nameOf(id: String) = players[id]?.name?.ifBlank { null } ?: "Гравець"
+    val narrator get() = if (settings.human) settings.narratorId.takeIf { it in players } ?: host else ""
+    /** Хто отримає ролі: усі, крім ведучого-людини. */
+    val rolePlayers get() = players.entries.sortedBy { it.value.joined }.map { it.key }.filter { it != narrator }
+}
+
+object Channel {
+    const val ALL = "all"
+    const val MAFIA = "mafia"
+    const val DEAD = "dead"
+    const val SYS = "sys"
+}
+
+val json = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+    coerceInputValues = true
+}

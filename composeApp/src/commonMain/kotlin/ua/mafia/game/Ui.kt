@@ -1,0 +1,279 @@
+package ua.mafia.game
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TheaterComedy
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+@Composable
+fun MafiaApp(vm: GameViewModel) = MafiaTheme {
+    val r = vm.room
+    val isDay = r?.game?.state in setOf(State.DAY, State.VOTE, State.DEFENSE, State.REVOTE)
+    val bg by animateColorAsState(if (isDay) Palette.day else Palette.night, tween(1200))
+    Surface(Modifier.fillMaxSize(), color = bg) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            if (vm.offline) Row(
+                Modifier.fillMaxWidth().background(Palette.red.copy(alpha = .25f)).padding(6.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.WifiOff, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Немає зв'язку з сервером…", style = MaterialTheme.typography.labelMedium)
+            }
+            vm.update?.let { UpdateBanner(vm, it) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    r == null -> MenuScreen(vm)
+                    r.game.state == State.LOBBY -> LobbyScreen(vm, r)
+                    else -> GameScreen(vm, r)
+                }
+                vm.toast?.let { Toast(it) { vm.toast = null } }
+            }
+        }
+    }
+    vm.error?.let { e ->
+        AlertDialog(
+            onDismissRequest = { vm.error = null },
+            confirmButton = { TextButton({ vm.error = null }) { Text("Зрозуміло") } },
+            text = { Text(e) },
+        )
+    }
+}
+
+@Composable
+private fun UpdateBanner(vm: GameViewModel, u: UpdateInfo) {
+    Surface(color = Palette.gold.copy(alpha = .16f)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.SystemUpdate, null, tint = Palette.gold)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Нова версія ${u.versionName}", fontWeight = FontWeight.Bold)
+                    if (u.notes.isNotBlank()) Text(u.notes, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(vm::dismissUpdate) { Text("Пізніше") }
+                Button(vm::installUpdate, enabled = vm.updateProgress == null) { Text(vm.pf.updateLabel) }
+            }
+            vm.updateProgress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth().padding(top = 6.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun Toast(text: String, onDone: () -> Unit) {
+    LaunchedEffect(text) { delay(4000); onDone() }
+    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
+        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF30364D), shadowElevation = 6.dp) {
+            Text(text, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 420.dp))
+        }
+    }
+}
+
+// ---------- Меню ----------
+
+@Composable
+private fun MenuScreen(vm: GameViewModel) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Box(
+                Modifier.size(96.dp).clip(CircleShape).background(Palette.red.copy(alpha = .18f))
+                    .border(2.dp, Palette.gold.copy(alpha = .6f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.TheaterComedy, null, Modifier.size(56.dp), tint = Palette.gold) }
+            Spacer(Modifier.height(16.dp))
+            Text("МАФІЯ", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.gold, letterSpacing = 6.sp)
+            Text("Онлайн-гра для компанії друзів", color = Palette.muted)
+            Spacer(Modifier.height(32.dp))
+
+            OutlinedTextField(
+                value = vm.name, onValueChange = vm::updateName,
+                label = { Text("Твоє ім'я") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            if (!vm.serverFixed) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = vm.server, onValueChange = vm::updateServer,
+                    label = { Text("Адреса сервера (Firebase)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            Button(vm::create, Modifier.fillMaxWidth().height(52.dp), enabled = !vm.busy) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(8.dp)); Text("Створити кімнату")
+            }
+            Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                HorizontalDivider(Modifier.weight(1f))
+                Text("  або  ", color = Palette.muted)
+                HorizontalDivider(Modifier.weight(1f))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = vm.joinCode, onValueChange = { v -> vm.joinCode = v.filter { it.isDigit() }.take(5) },
+                    label = { Text("Код кімнати") }, singleLine = true, modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { vm.join() }),
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton({ vm.join() }, Modifier.height(56.dp), enabled = !vm.busy) {
+                    Icon(Icons.AutoMirrored.Filled.Login, null); Spacer(Modifier.width(6.dp)); Text("Увійти")
+                }
+            }
+            if (vm.busy) CircularProgressIndicator(Modifier.padding(top = 24.dp))
+            Spacer(Modifier.height(32.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Версія ${BuildInfo.VERSION_NAME}", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                IconButton(vm::toggleSound) {
+                    Icon(if (vm.soundOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, "Звук", tint = Palette.muted)
+                }
+            }
+            RulesButton()
+        }
+    }
+}
+
+// ---------- Спільні елементи ----------
+
+@Composable
+fun Avatar(name: String, id: String, size: Dp = 36.dp, dead: Boolean = false) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(if (dead) Color(0xFF3A3A44) else avatarColor(id)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name.trim().firstOrNull()?.uppercase() ?: "?",
+            color = if (dead) Palette.muted else Color(0xFF14141C),
+            fontWeight = FontWeight.Bold, fontSize = (size.value * .45f).sp,
+        )
+    }
+}
+
+@Composable
+fun Stepper(value: Int, onChange: (Int) -> Unit, enabled: Boolean, min: Int, max: Int, step: Int = 1, format: (Int) -> String = { "$it" }) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ onChange((value - step).coerceAtLeast(min)) }, enabled = enabled && value > min) { Icon(Icons.Filled.Remove, "Менше") }
+        Text(format(value), Modifier.widthIn(min = 44.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+        IconButton({ onChange((value + step).coerceAtMost(max)) }, enabled = enabled && value < max) { Icon(Icons.Filled.Add, "Більше") }
+    }
+}
+
+@Composable
+fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = .05f)),
+        shape = RoundedCornerShape(16.dp),
+    ) { Column(Modifier.padding(14.dp)) { content() } }
+}
+
+@Composable
+fun RulesButton() {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = true }) { Text("Правила й ролі") }
+    if (open) RulesDialog { open = false }
+}
+
+@Composable
+fun RulesDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClose) { Text("Закрити") } },
+        title = { Text("Як грати") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Місто живе вдень і спить уночі. Уночі мафія таємно обирає жертву, а ролі з особливими " +
+                        "здібностями роблять свої ходи. Удень усі обговорюють у чаті, хто мафія, і голосують, кого вигнати.\n\n" +
+                        "• Вигнати можна лише того, за кого проголосувало більше, ніж утрималось.\n" +
+                        "• При нічиїй кандидати отримують слово для захисту, потім переголосування. Знову нічия — ніхто не йде.\n" +
+                        "• Мирні перемагають, коли не лишилось мафії (і Маніяка). Мафія — коли її не менше, ніж решти.\n" +
+                        "• Вибулі бачать усі ролі й можуть спілкуватися в чаті вибулих.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(12.dp))
+                Role.entries.forEach { role ->
+                    Row(Modifier.padding(vertical = 6.dp)) {
+                        Icon(role.icon, null, tint = role.color, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(role.title, fontWeight = FontWeight.Bold, color = role.color)
+                            Text(role.about, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** Широкий екран (Mac, планшет, комп'ютер). */
+@Composable
+fun Adaptive(content: @Composable (wide: Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) { content(maxWidth >= 820.dp) }
+}

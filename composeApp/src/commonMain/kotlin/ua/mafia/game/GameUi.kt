@@ -1,0 +1,422 @@
+package ua.mafia.game
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.HowToVote
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+
+private fun phaseTitle(g: Game) = when (g.state) {
+    State.NIGHT -> "Ніч ${g.round}"
+    State.DAY -> "День ${g.round}"
+    State.VOTE -> "Голосування · день ${g.round}"
+    State.DEFENSE -> "Захист · день ${g.round}"
+    State.REVOTE -> "Переголосування · день ${g.round}"
+    else -> "Гра закінчена"
+}
+
+private fun phaseIcon(g: Game): ImageVector = when (g.state) {
+    State.NIGHT -> Icons.Filled.Bedtime
+    State.DAY -> Icons.Filled.WbSunny
+    State.VOTE, State.REVOTE -> Icons.Filled.HowToVote
+    State.DEFENSE -> Icons.Filled.Shield
+    else -> Icons.Filled.EmojiEvents
+}
+
+private fun nextLabel(g: Game) = when (g.state) {
+    State.NIGHT -> "Настає ранок"
+    State.DAY -> "До голосування"
+    State.VOTE, State.REVOTE -> "Підрахувати голоси"
+    State.DEFENSE -> "Переголосування"
+    else -> "Далі"
+}
+
+@Composable
+fun GameScreen(vm: GameViewModel, r: Room) {
+    val g = r.game
+    Column(Modifier.fillMaxSize()) {
+        RoomTopBar(vm, r, phaseTitle(g), "${r.name} · кімната ${vm.code}") {
+            if (g.inGame) TimerChip(g.phaseEnd - vm.clock, r.settings.human)
+        }
+        TwoPane(r, vm.myId, "Гра", main = { GameMain(vm, r) }, chat = { Chat(vm, r) })
+    }
+}
+
+@Composable
+private fun TimerChip(leftMs: Long, soft: Boolean) {
+    val s = (leftMs / 1000).coerceAtLeast(0)
+    val urgent = s <= 10 && !soft
+    Row(
+        Modifier.background((if (urgent) Palette.red else Color.White).copy(alpha = .10f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Timer, null, Modifier.size(16.dp), tint = if (urgent) Palette.red else Palette.muted)
+        Spacer(Modifier.width(4.dp))
+        Text("${s / 60}:${(s % 60).toString().padStart(2, '0')}", fontWeight = FontWeight.Bold,
+            color = if (urgent) Palette.red else if (soft) Palette.muted else Color.Unspecified)
+    }
+}
+
+@Composable
+private fun GameMain(vm: GameViewModel, r: Room) {
+    val g = r.game
+    val me = vm.myId
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NewsCard(g)
+        if (g.state == State.OVER) OverCard(vm, r)
+        else {
+            MyRoleCard(vm, r)
+            if (vm.isNarrator) NarratorCard(vm, r)
+            else if (g.alive(me)) ActionCard(vm, r)
+        }
+        NotesCard(r, me)
+        PlayersCard(vm, r)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun NewsCard(g: Game) {
+    if (g.news.isBlank()) return
+    Surface(shape = RoundedCornerShape(16.dp), color = Palette.gold.copy(alpha = .12f), border = BorderStroke(1.dp, Palette.gold.copy(alpha = .35f))) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(phaseIcon(g), null, tint = Palette.gold)
+            Spacer(Modifier.width(12.dp))
+            Text(g.news, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun MyRoleCard(vm: GameViewModel, r: Room) {
+    val g = r.game
+    val me = vm.myId
+    val role = g.role(me)
+    var open by remember { mutableStateOf(false) }
+    SectionCard(Modifier.clickable { open = !open }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val (icon, color, title) = when {
+                vm.isNarrator -> Triple(Icons.Filled.RecordVoiceOver, Palette.gold, "Ти ведучий")
+                role == null -> Triple(Icons.Filled.Visibility, Palette.muted, "Ти глядач — гратимеш з наступної партії")
+                else -> Triple(role.icon, role.color, "Твоя роль: ${role.title}")
+            }
+            Icon(icon, null, tint = color, modifier = Modifier.size(32.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, color = color, style = MaterialTheme.typography.titleMedium)
+                if (role != null && !g.alive(me)) Text("Ти вибув(ла). Тепер бачиш усі ролі.", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+                else if (role != null) Text("Натисни, щоб ${if (open) "сховати" else "прочитати"} опис", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        AnimatedVisibility(open && role != null) {
+            Text(role?.about ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+        }
+        if (role?.isMafia == true) {
+            val team = g.roles.keys.filter { it != me && g.role(it)?.isMafia == true }
+            if (team.isNotEmpty()) Text(
+                "Твоя команда: " + team.joinToString { "${r.nameOf(it)} (${g.role(it)!!.title})" + if (!g.alive(it)) " — вибув" else "" },
+                Modifier.padding(top = 8.dp), color = Palette.red, style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** Рядок-кнопка вибору гравця. */
+@Composable
+private fun Choice(r: Room, id: String, selected: Boolean, onClick: () -> Unit, extra: String = "", accent: Color = Palette.gold) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .background(if (selected) accent.copy(alpha = .18f) else Color.White.copy(alpha = .04f), RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) accent else Color.Transparent, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (id == SKIP) Icon(Icons.Filled.SkipNext, null, Modifier.size(28.dp), tint = Palette.muted) else Avatar(r.nameOf(id), id, 28.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(if (id == SKIP) "Утриматись" else r.nameOf(id), Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+        if (extra.isNotEmpty()) Text(extra, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        if (selected) { Spacer(Modifier.width(6.dp)); Icon(Icons.Filled.Check, null, tint = accent) }
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, color = Palette.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
+
+@Composable
+private fun Title(text: String) = Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+
+@Composable
+private fun ActionCard(vm: GameViewModel, r: Room) {
+    val g = r.game
+    val me = vm.myId
+    val role = g.role(me) ?: return
+    val mine = g.night[me]?.takeIf { it.phase == g.phase }
+    SectionCard {
+        when (g.state) {
+            State.NIGHT -> when (role.act) {
+                NightAct.NONE -> {
+                    Title("Ніч. Ти спиш…")
+                    Hint("Мирні вночі нічого не роблять. Чекай ранку — і уважно читай, хто що каже вдень.")
+                }
+                NightAct.KILL, NightAct.CHECK_SHERIFF_AND_KILL -> {
+                    Title(if (role == Role.DON) "Кого вбиває мафія?" else "Обери жертву")
+                    Hint("Мафія голосує разом у своєму чаті. Перемагає більшість" + (if (g.roles.values.any { it == Role.DON.name }) ", при нічиїй — вибір Дона." else "."))
+                    val mafiaVotes = g.night.filter { (id, a) -> a.phase == g.phase && g.alive(id) && g.role(id)?.isMafia == true }
+                    Logic.nightTargets(g, me).forEach { id ->
+                        val who = mafiaVotes.filter { it.value.target == id }.keys.map { r.nameOf(it) }
+                        Choice(r, id, mine?.target == id, { vm.nightAct(id, mine?.target2 ?: "") }, who.joinToString(), Palette.red)
+                    }
+                    if (role == Role.DON) {
+                        Spacer(Modifier.height(10.dp))
+                        Title("Кого перевірити на Шерифа?")
+                        (Logic.donTargets(g, me) + SKIP).forEach { id ->
+                            Choice(r, id, mine?.target2 == id, { vm.nightAct(mine?.target ?: "", id) })
+                        }
+                    }
+                }
+                NightAct.COMPARE -> {
+                    Title("Порівняй двох гравців")
+                    Hint("Дізнаєшся, чи грають вони за одну сторону. Обери двох різних.")
+                    val opts = Logic.nightTargets(g, me)
+                    Text("Перший:", color = Palette.muted)
+                    opts.forEach { id -> Choice(r, id, mine?.target == id, { vm.nightAct(id, (mine?.target2 ?: "").takeIf { it != id } ?: "") }) }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Другий:", color = Palette.muted)
+                    opts.filter { it != mine?.target }.forEach { id -> Choice(r, id, mine?.target2 == id, { vm.nightAct(mine?.target ?: "", id) }) }
+                }
+                else -> {
+                    Title(when (role.act) {
+                        NightAct.CHECK_MAFIA -> "Кого перевірити?"
+                        NightAct.HEAL -> "Кого лікувати?"
+                        NightAct.VISIT -> "До кого піти?"
+                        else -> "Кого вбити?"
+                    })
+                    when (role.act) {
+                        NightAct.HEAL -> Hint("Одного гравця двічі поспіль лікувати не можна, себе — лише раз за гру.")
+                        NightAct.VISIT -> Hint("Його дія цієї ночі не спрацює, а вдень у нього алібі.")
+                        else -> {}
+                    }
+                    Logic.nightTargets(g, me).forEach { id ->
+                        Choice(r, id, mine?.target == id, { vm.nightAct(id) }, accent = role.color)
+                    }
+                }
+            }
+            State.DAY -> {
+                Title("Обговорення")
+                Hint("Сперечайтесь у чаті, хто мафія. Коли всі готові — голосування почнеться раніше.")
+                val ready = g.ready.count { it.value == g.phase && g.alive(it.key) }
+                val done = g.ready[me] == g.phase
+                Button(vm::ready, Modifier.fillMaxWidth(), enabled = !done) {
+                    Icon(Icons.Filled.HowToVote, null); Spacer(Modifier.width(8.dp))
+                    Text(if (done) "Готовий(а) · $ready з ${g.aliveIds.size}" else "Готовий(а) до голосування · $ready з ${g.aliveIds.size}")
+                }
+            }
+            State.VOTE, State.REVOTE -> {
+                Title(if (g.state == State.REVOTE) "Переголосування" else "Кого вигнати з міста?")
+                val cand = Logic.candidates(g)
+                if (g.alibi.isNotEmpty() && g.alive(g.alibi) && g.state == State.VOTE) Hint("У ${r.nameOf(g.alibi)} алібі — за нього голосувати не можна.")
+                val my = g.votes[me]?.takeIf { it.phase == g.phase }?.target
+                val counts = Logic.tally(g).counts
+                (cand.filter { it != me } + SKIP).forEach { id ->
+                    val n = counts[id] ?: 0
+                    Choice(r, id, my == id, { vm.vote(id) }, if (n > 0) "голосів: $n" else "", Palette.red)
+                }
+                val voted = g.votes.count { it.value.phase == g.phase && g.alive(it.key) }
+                Hint("Проголосували $voted з ${g.aliveIds.size}. Голоси відкриті.")
+            }
+            State.DEFENSE -> {
+                Title("Слово для захисту")
+                Hint("Говорять: ${g.nominees.keys.joinToString { r.nameOf(it) }}. Решта слухає й готується до переголосування.")
+                if (me in g.nominees) {
+                    val done = g.ready[me] == g.phase
+                    Button(vm::ready, Modifier.fillMaxWidth(), enabled = !done) { Text(if (done) "Захист завершено" else "Я все сказав(ла)") }
+                }
+            }
+        }
+        if (g.state == State.NIGHT && role.act != NightAct.NONE && Logic.done(g, me)) {
+            Spacer(Modifier.height(6.dp))
+            Text("Хід зроблено. Можна змінити до кінця ночі.", color = Palette.green, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun NarratorCard(vm: GameViewModel, r: Room) {
+    val g = r.game
+    SectionCard {
+        Title("Пульт ведучого")
+        when (g.state) {
+            State.NIGHT -> {
+                Hint("Нічні ходи (бачиш лише ти):")
+                Logic.actors(g).forEach { id ->
+                    val a = g.night[id]?.takeIf { it.phase == g.phase }
+                    val role = g.role(id)!!
+                    val text = when {
+                        a == null || a.target.isBlank() -> "ще думає…"
+                        a.target2.isNotBlank() && a.target2 != SKIP -> "→ ${r.nameOf(a.target)}, ${r.nameOf(a.target2)}"
+                        else -> "→ ${r.nameOf(a.target)}"
+                    }
+                    Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(role.icon, null, tint = role.color, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${r.nameOf(id)} (${role.title}) $text", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            State.DAY, State.DEFENSE -> {
+                val ready = g.ready.count { it.value == g.phase }
+                Hint("Готові: $ready з ${Logic.actors(g).size}. Можеш писати в загальний чат — твої повідомлення позначені «ведучий».")
+            }
+            else -> {
+                val t = Logic.tally(g)
+                Hint("Голоси: " + (t.counts.entries.sortedByDescending { it.value }.joinToString { "${r.nameOf(it.key)} — ${it.value}" }.ifEmpty { "поки немає" }) +
+                    ". Без голосу/утрималось: ${t.skip}.")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(vm::next, Modifier.fillMaxWidth(), enabled = !vm.busy) {
+            Icon(Icons.Filled.SkipNext, null); Spacer(Modifier.width(8.dp)); Text(nextLabel(g))
+        }
+        Hint("Щоб вивести гравця з гри вручну, натисни на значок серця біля нього в списку.")
+    }
+}
+
+@Composable
+private fun NotesCard(r: Room, me: String) {
+    val g = r.game
+    val notes = g.notes[me]?.entries?.sortedBy { it.key }?.map { it.value }.orEmpty()
+    val all = if (r.omniscient(me) || g.state == State.OVER) g.notes.flatMap { (id, n) -> n.values.map { "${r.nameOf(id)}: $it" } } else emptyList()
+    if (notes.isEmpty() && all.isEmpty()) return
+    SectionCard {
+        Title(if (notes.isNotEmpty()) "Твої нотатки" else "Перевірки гравців")
+        (notes.ifEmpty { all }).forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
+    }
+}
+
+@Composable
+private fun PlayersCard(vm: GameViewModel, r: Room) {
+    val g = r.game
+    val me = vm.myId
+    SectionCard {
+        Title("Гравці · живих ${g.aliveIds.size} з ${g.roles.size}")
+        val ids = g.roles.keys.sortedWith(compareBy({ it in g.dead }, { r.players[it]?.joined ?: Long.MAX_VALUE }))
+        ids.forEach { id ->
+            val dead = id in g.dead
+            val role = g.role(id)
+            val show = r.canSeeRole(me, id)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(r.nameOf(id), id, 34.dp, dead)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        r.nameOf(id) + if (id == me) " (ти)" else "",
+                        textDecoration = if (dead) TextDecoration.LineThrough else null,
+                        color = if (dead) Palette.muted else Color.Unspecified, fontWeight = FontWeight.Medium,
+                    )
+                    val tags = buildList {
+                        if (show && role != null) add(role.title)
+                        if (dead) add("вибув(ла)")
+                        if (!dead && id == g.alibi && g.state != State.NIGHT) add("алібі")
+                        if (!dead && g.state == State.DAY && g.ready[id] == g.phase) add("готовий(а)")
+                        if (!dead && (g.state == State.VOTE || g.state == State.REVOTE))
+                            g.votes[id]?.takeIf { it.phase == g.phase }?.let { add(if (it.target == SKIP) "утримався(лась)" else "голос: ${r.nameOf(it.target)}") }
+                        if (!dead && g.state == State.NIGHT && r.omniscient(me))
+                            g.night[id]?.takeIf { it.phase == g.phase && it.target.isNotBlank() }?.let { add("→ ${r.nameOf(it.target)}") }
+                        if (!dead && id in g.nominees && (g.state == State.DEFENSE || g.state == State.REVOTE)) add("на голосуванні")
+                        if (vm.clock - (r.players[id]?.seen ?: 0) > 25_000 && id != me) add(if (id in r.players) "не на зв'язку" else "вийшов")
+                    }
+                    if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                        color = if (show && role != null) role.color else Palette.muted)
+                }
+                if (show && role != null) Icon(role.icon, null, tint = role.color.copy(alpha = if (dead) .5f else 1f), modifier = Modifier.size(20.dp))
+                if (vm.isNarrator && g.inGame) IconButton({ vm.toggleDead(id) }) {
+                    Icon(Icons.Filled.HeartBroken, if (dead) "Повернути" else "Вивести з гри", tint = if (dead) Palette.green else Palette.muted)
+                }
+            }
+        }
+        val watchers = r.players.keys.filter { it !in g.roles && it != r.narrator }
+        if (watchers.isNotEmpty()) Text("Глядачі: " + watchers.joinToString { r.nameOf(it) }, color = Palette.muted,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+        if (r.settings.human) Text("Ведучий: ${r.nameOf(r.narrator)}", color = Palette.gold, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun OverCard(vm: GameViewModel, r: Room) {
+    val g = r.game
+    val color = when (g.winner) {
+        Team.MAFIA.name -> Palette.red
+        Team.MANIAC.name -> Palette.purple
+        Team.TOWN.name -> Palette.blue
+        else -> Palette.muted
+    }
+    val myRole = g.role(vm.myId)
+    val won = myRole != null && myRole.team.name == g.winner
+    SectionCard {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Filled.EmojiEvents, null, Modifier.size(56.dp), tint = color)
+            Text(Logic.winnerText(g.winner), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
+            if (myRole != null) Text(if (won) "Ти переміг(ла)!" else "Цього разу не пощастило.", color = Palette.muted)
+            Spacer(Modifier.height(12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Team.entries.forEach { t ->
+                    val members = g.roles.keys.filter { g.role(it)?.team == t }
+                    if (members.isNotEmpty()) Text("${t.title}: " + members.joinToString { r.nameOf(it) }, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (vm.isHost) Button(vm::newGame, colors = ButtonDefaults.buttonColors()) {
+                Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text("Нова гра в цій кімнаті")
+            } else Text("Нову партію почне ${r.nameOf(r.host)}.", color = Palette.muted)
+            OutlinedButton(vm::leave, Modifier.padding(top = 6.dp)) { Text("Вийти") }
+        }
+    }
+}
