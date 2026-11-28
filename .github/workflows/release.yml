@@ -1,3 +1,4 @@
+# Збірка всіх платформ.
 # Автозбірка при пуші коду в main:
 #  • Android — підписаний APK у update/Mafia.apk + update/version.json (гравцям приходить оновлення);
 #  • веб (для iPhone і будь-якого браузера) — на GitHub Pages;
