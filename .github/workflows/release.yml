@@ -2,7 +2,8 @@
 # Автозбірка при пуші коду в main:
 #  • Android — підписаний APK у update/Mafia.apk + update/version.json (гравцям приходить оновлення);
 #  • веб (для iPhone і будь-якого браузера) — на GitHub Pages;
-#  • Mac (Apple Silicon) — Mafia.dmg у Releases.
+#  • Mac (Apple Silicon) — Mafia.dmg у Releases;
+#  • Google Play — Mafia-play.aab в Artifacts запуску (збірка без APK-оновлень, завантажити вручну в Play Console).
 # Щоб гравцям прийшло оновлення, перед пушем збільш appVersionCode / appVersionName у composeApp/build.gradle.kts.
 name: Release
 
@@ -57,6 +58,24 @@ jobs:
           MAFIA_KEY_ALIAS: mafia
           MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
         run: gradle :composeApp:desktopTest :composeApp:assembleRelease -PmafiaServer="$MAFIA_SERVER" --no-daemon
+
+      - name: Збірка AAB для Google Play
+        env:
+          MAFIA_KEYSTORE_FILE: ${{ runner.temp }}/mafia.jks
+          MAFIA_STORE_PASSWORD: ${{ secrets.MAFIA_STORE_PASSWORD }}
+          MAFIA_KEY_PASSWORD: ${{ secrets.MAFIA_STORE_PASSWORD }}
+          MAFIA_KEY_ALIAS: mafia
+          MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
+        run: |
+          gradle :composeApp:bundleRelease -Pplay=true -PmafiaServer="$MAFIA_SERVER" --no-daemon
+          cp composeApp/build/outputs/bundle/release/composeApp-release.aab "$RUNNER_TEMP/Mafia-play.aab"
+
+      - name: Завантажити AAB (Actions → цей запуск → Artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mafia-play-aab
+          path: ${{ runner.temp }}/Mafia-play.aab
+          retention-days: 30
 
       - name: Оновити update/
         env:

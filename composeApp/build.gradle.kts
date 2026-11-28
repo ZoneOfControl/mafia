@@ -11,15 +11,19 @@ plugins {
 }
 
 // Версія — одна на всі платформи. Щоб гравцям прийшло оновлення, збільш обидва числа.
-val appVersionCode = 2
-val appVersionName = "1.1"
+val appVersionCode = 3
+val appVersionName = "1.2"
 
 // Адресу Firebase "вшиваємо" при збірці: gradle ... -PmafiaServer=https://...
 val defaultServer = (project.findProperty("mafiaServer") as String?)?.trim() ?: ""
 
+// Збірка для Google Play: gradle ... -Pplay=true. У ній немає перевірки оновлень через APK —
+// застосунки з Play мають оновлюватися лише через сам Play.
+val playBuild = (project.findProperty("play") as String?) == "true"
+
 val genBuildInfo by tasks.registering {
     val out = layout.buildDirectory.dir("buildinfo")
-    inputs.property("v", "$appVersionCode/$appVersionName/$defaultServer")
+    inputs.property("v", "$appVersionCode/$appVersionName/$defaultServer/$playBuild")
     outputs.dir(out)
     doLast {
         val f = out.get().file("ua/mafia/game/BuildInfo.kt").asFile
@@ -28,7 +32,8 @@ val genBuildInfo by tasks.registering {
             "package ua.mafia.game\n\nobject BuildInfo {\n" +
                 "    const val VERSION_CODE = $appVersionCode\n" +
                 "    const val VERSION_NAME = \"$appVersionName\"\n" +
-                "    const val DEFAULT_SERVER = \"$defaultServer\"\n}\n"
+                "    const val DEFAULT_SERVER = \"$defaultServer\"\n" +
+                "    const val PLAY = $playBuild\n}\n"
         )
     }
 }

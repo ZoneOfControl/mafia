@@ -37,7 +37,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     private val prefs = app.getSharedPreferences("mafia", Context.MODE_PRIVATE)
     // Оновлення не встановлюються самі: застосунок лише відкриває посилання на новий APK у браузері.
     // Так йому не потрібен дозвіл на встановлення інших застосунків, на який реагує Play Protect.
-    override val updateKey = "apk"
+    // У збірці для Google Play (-Pplay=true) перевірки немає зовсім: там оновлює сам Play.
+    override val updateKey = if (BuildInfo.PLAY) null else "apk"
     override val updateLabel = "Завантажити"
 
     override fun load(key: String): String? = prefs.getString(key, null)

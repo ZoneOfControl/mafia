@@ -73,7 +73,9 @@ fun MafiaApp(vm: GameViewModel) = MafiaTheme {
     val r = vm.room
     val isDay = r?.game?.state in setOf(State.DAY, State.VOTE, State.DEFENSE, State.REVOTE)
     val bg by animateColorAsState(if (isDay) Palette.day else Palette.night, tween(1200))
-    Surface(Modifier.fillMaxSize(), color = bg) {
+    // contentColor задаємо явно: для анімованого денного тла contentColorFor() не знаходить пари
+    // в colorScheme і повертає чорний — удень текст ставав чорним на темному.
+    Surface(Modifier.fillMaxSize(), color = bg, contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (vm.offline) Row(
                 Modifier.fillMaxWidth().background(Palette.red.copy(alpha = .25f)).padding(6.dp),
