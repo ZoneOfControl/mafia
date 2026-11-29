@@ -117,12 +117,12 @@ fun LookBackground(look: Look, night: Boolean, content: @Composable () -> Unit) 
                         // Зала з диваном — смуга над столом, такої ж висоти, як шапки інших тем
                         Image(
                             painterResource(if (n) Res.drawable.chi_top_night else Res.drawable.chi_top_day), null,
-                            Modifier.fillMaxWidth().height(if (wide) 220.dp else 196.dp * s),
+                            Modifier.fillMaxWidth().height(if (wide) 220.dp else 128.dp * s),
                             contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, .35f),
                         )
-                        Box(Modifier.fillMaxWidth().height(if (wide) 120.dp else 110.dp * s).background(
+                        Box(Modifier.fillMaxWidth().height(if (wide) 120.dp else 80.dp * s).background(
                             Brush.verticalGradient(listOf(Color.Black.a(.8f), Color.Black.a(0f)))))
-                        val lw = if (wide) 130.dp else 112.dp * s
+                        val lw = if (wide) 130.dp else 80.dp * s
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                             Box(Modifier.width(2.dp).height(6.dp).background(Color(0xFF0A0A0A)))
                             Image(painterResource(Res.drawable.chi_lamp), null, Modifier.padding(top = 2.dp).width(lw).height(lw / 2f).alpha(if (n) .8f else 1f))
@@ -192,7 +192,7 @@ fun RoomFrame(header: @Composable () -> Unit, body: @Composable () -> Unit) {
                 Column(pad.fillMaxSize().padding(8.dp)) { header(); Box(Modifier.weight(1f)) { body() } }
             }
             Look.CHICAGO -> Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(if (g.wide) 110.dp else inset(176f, 64.dp)), contentAlignment = Alignment.BottomStart) { header() }
+                Box(Modifier.fillMaxWidth().height(if (g.wide) 110.dp else inset(100f, 64.dp)), contentAlignment = Alignment.BottomStart) { header() }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     FeltTable(night)
                     Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = if (g.wide) 0.dp else 50.dp * g.s)) { body() }
