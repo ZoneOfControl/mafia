@@ -116,6 +116,32 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
             text = { Text(e) },
         )
     }
+    if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
+}
+
+/** Змінити, якщо правила суттєво зміняться — тоді всі погодяться з ними ще раз. */
+const val TERMS_VERSION = "1"
+
+const val TERMS_TEXT =
+    "У кімнатах є чат. Граючи в «Мафію», ти погоджуєшся:\n\n" +
+    "• не ображати й не цькувати інших гравців, не погрожувати;\n" +
+    "• не писати нічого, що розпалює ворожнечу (через національність, віру, стать, орієнтацію тощо);\n" +
+    "• не надсилати непристойного чи сексуального вмісту, сцен насильства, реклами й спаму;\n" +
+    "• не поширювати чужих особистих даних (телефони, адреси, фото).\n\n" +
+    "«Вбивства» в грі — лише частина вигаданого сюжету.\n\n" +
+    "Якщо хтось порушує правила: приховай його повідомлення (торкнись його аватарки в чаті), " +
+    "а власник кімнати може прибрати його з кімнати. Повідомити розробника про порушення можна через " +
+    "розділ «Конфіденційність» на головному екрані."
+
+@Composable
+fun TermsDialog(onAccept: () -> Unit, onDecline: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Правила спілкування") },
+        text = { Text(TERMS_TEXT, modifier = Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(onAccept) { Text("Погоджуюсь") } },
+        dismissButton = { TextButton(onDecline) { Text("Скасувати") } },
+    )
 }
 
 @Composable

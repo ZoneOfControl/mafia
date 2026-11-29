@@ -1,6 +1,7 @@
 package ua.mafia.game
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,7 +89,7 @@ fun Chat(vm: GameViewModel, r: Room) {
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp),
             state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(msgs.reversed(), key = { it.key }) { m -> Message(r, m.value, me) }
+            items(msgs.reversed(), key = { it.key }) { m -> Message(r, m.value, me, m.value.from in vm.muted) { vm.toggleMute(m.value.from) } }
             if (msgs.isEmpty()) item {
                 Text("Повідомлень ще немає.", color = Palette.muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center)
             }
@@ -96,15 +99,29 @@ fun Chat(vm: GameViewModel, r: Room) {
 }
 
 @Composable
-private fun Message(r: Room, m: Msg, me: String) {
+private fun Message(r: Room, m: Msg, me: String, hidden: Boolean, onToggleMute: () -> Unit) {
     if (m.ch == Channel.SYS) { SystemLine(m.text); return }
     val mine = m.from == me
     val narr = r.settings.human && m.from == r.narrator && m.ch == Channel.ALL && r.game.inGame
+    var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        if (!mine) { Avatar(m.name, m.from, 28.dp); Spacer(Modifier.width(6.dp)) }
+        if (!mine) {
+            // Торкнутися аватарки — приховати / показати повідомлення цього гравця (лише в себе)
+            Box {
+                Box(Modifier.clickable { menu = true }) { Avatar(m.name, m.from, 28.dp) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(
+                        { Text(if (hidden) "Показати повідомлення ${m.name}" else "Приховати повідомлення ${m.name}") },
+                        { menu = false; onToggleMute() },
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
         Column(Modifier.widthIn(max = 320.dp).bubble(mine, m.ch == Channel.MAFIA, narr)) {
             if (!mine) BubbleName(if (narr) "${m.name} · ведучий" else m.name, if (narr) Palette.gold else if (LookState.look == Look.CASE) Palette.blue else avatarColor(m.from))
-            Text(m.text, style = MaterialTheme.typography.bodyLarge)
+            if (hidden) Text("Повідомлення приховано", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, fontStyle = FontStyle.Italic)
+            else Text(m.text, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

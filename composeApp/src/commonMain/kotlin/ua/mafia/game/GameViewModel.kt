@@ -66,6 +66,30 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     fun updateName(v: String) { name = v.take(20); pf.save("name", name.trim().ifEmpty { null }) }
     fun updateServer(v: String) { server = v.trim(); pf.save("server", server.ifEmpty { null }) }
     fun toggleSound() { soundOn = !soundOn; pf.save("sound", if (soundOn) null else "off") }
+
+    /** Правила спілкування: приймаються один раз перед першим входом у кімнату (вимога Google Play до чатів). */
+    var termsOk by mutableStateOf(pf.load("terms") == TERMS_VERSION)
+        private set
+    /** Дія, що чекає згоди з правилами (створити кімнату / увійти). */
+    var termsPending by mutableStateOf<(() -> Unit)?>(null)
+        private set
+    fun acceptTerms() {
+        termsOk = true; pf.save("terms", TERMS_VERSION)
+        val next = termsPending; termsPending = null; next?.invoke()
+    }
+    fun declineTerms() { termsPending = null }
+    private fun needTerms(next: () -> Unit): Boolean {
+        if (termsOk) return false
+        termsPending = next; return true
+    }
+
+    /** Гравці, чиї повідомлення я приховав (лише на моєму пристрої). */
+    var muted by mutableStateOf(pf.load("muted")?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet())
+        private set
+    fun toggleMute(id: String) {
+        muted = if (id in muted) muted - id else muted + id
+        pf.save("muted", muted.joinToString(",").ifEmpty { null })
+    }
     private fun sound(s: Sound) { if (soundOn) runCatching { pf.sound(s) } }
 
     // ---------- Оновлення ----------
@@ -111,6 +135,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
 
     fun create() {
         if (!checkInput()) return
+        if (needTerms(::create)) return
         launchBusy {
             val r = repo()
             var c: String
@@ -130,6 +155,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         val c = input.filter { it.isDigit() }
         if (c.length != 5) { error = "Код кімнати — 5 цифр."; return }
         if (!checkInput()) return
+        if (needTerms { join(c) }) return
         launchBusy {
             val r = repo()
             val rm = r.getRoom(c) ?: run { error = "Кімнату $c не знайдено."; return@launchBusy }

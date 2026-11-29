@@ -11,6 +11,9 @@ import kotlinx.coroutines.SupervisorJob
 
 private fun urlRoom(): String? = js("new URLSearchParams(window.location.search).get('room')")
 
+/** ?p=2 — окремий «гравець» у цій вкладці (щоб перевіряльники Play могли грати кількома вкладками). */
+private fun urlSeat(): String? = js("(function(){ try { var p = new URLSearchParams(window.location.search).get('p'); if (p) sessionStorage.setItem('mafia.seat', p); return sessionStorage.getItem('mafia.seat'); } catch (e) { return null; } })()")
+
 private fun clearUrl(): Unit = js("{ try { history.replaceState(null, '', window.location.pathname); } catch (e) {} }")
 
 /** true — відкрилось системне «Поділитися», false — текст скопійовано. */
@@ -47,14 +50,17 @@ private fun jsBeep(notes: String): Unit = js("""{
 class WebPlatform : Platform {
     private val room = urlRoom()?.filter { it.isDigit() }?.take(5)?.takeIf { it.length == 5 }
 
+    private val prefix = urlSeat()?.filter { it.isLetterOrDigit() }?.take(4)?.takeIf { it.isNotEmpty() }
+        ?.let { "mafia.s$it." } ?: "mafia."
+
     init { if (room != null) clearUrl() }
 
     override val updateKey: String? = null
     override val isWeb = true
 
-    override fun load(key: String): String? = localStorage.getItem("mafia.$key")
+    override fun load(key: String): String? = localStorage.getItem("$prefix$key")
     override fun save(key: String, value: String?) {
-        if (value == null) localStorage.removeItem("mafia.$key") else localStorage.setItem("mafia.$key", value)
+        if (value == null) localStorage.removeItem("$prefix$key") else localStorage.setItem("$prefix$key", value)
     }
 
     override fun share(text: String): String? =

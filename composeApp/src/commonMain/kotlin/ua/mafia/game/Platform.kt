@@ -42,7 +42,7 @@ data class UpdateInfo(val versionCode: Int, val versionName: String, val url: St
 
 const val REPO_URL = "https://github.com/ZoneOfControl/mafia"
 const val WEB_URL = "https://zoneofcontrol.github.io/mafia/"
-const val PRIVACY_URL = "https://github.com/ZoneOfControl/mafia/blob/main/PRIVACY.md"
+const val PRIVACY_URL = "https://zoneofcontrol.github.io/mafia/privacy.html"
 
 /** Рушій HTTP для платформи (явно, без пошуку через ServiceLoader — щоб R8 нічого не зламав). */
 expect fun httpClient(block: io.ktor.client.HttpClientConfig<*>.() -> Unit): HttpClient

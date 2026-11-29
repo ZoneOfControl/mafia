@@ -1,0 +1,46 @@
+# Щогодини видаляє з Firebase кімнати, де ніхто не був на зв'язку понад добу
+# (наприклад, усі просто закрили застосунок, не закривши кімнату).
+# Так політика конфіденційності («дані зберігаються, лише поки існує кімната») лишається правдою.
+#
+# Потрібен секрет репозиторію MAFIA_DB_SECRET — секрет бази даних Firebase:
+# Firebase Console → ⚙ Project settings → Service accounts → Database secrets → Show.
+# Без секрету workflow нічого не робить.
+name: Cleanup
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Видалити покинуті кімнати
+        env:
+          SERVER: ${{ secrets.MAFIA_SERVER }}
+          SECRET: ${{ secrets.MAFIA_DB_SECRET }}
+        run: |
+          if [ -z "$SECRET" ] || [ -z "$SERVER" ]; then echo "Немає MAFIA_DB_SECRET — пропускаю."; exit 0; fi
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          base = os.environ["SERVER"].rstrip("/")
+          auth = "auth=" + os.environ["SECRET"]
+          def req(path, method="GET", q=""):
+              url = f"{base}/{path}.json?{auth}{q}"
+              with urllib.request.urlopen(urllib.request.Request(url, method=method), timeout=30) as r:
+                  return json.loads(r.read() or b"null")
+          now = time.time() * 1000
+          day = 24 * 3600 * 1000
+          codes = req("rooms", q="&shallow=true") or {}
+          removed = 0
+          for c in codes:
+              room = req(f"rooms/{c}") or {}
+              players = room.get("players") or {}
+              last = max([p.get("seen", 0) for p in players.values()] + [room.get("created", 0)])
+              if now - last > day:
+                  req(f"rooms/{c}", method="DELETE"); removed += 1
+          print(f"Кімнат: {len(codes)}, видалено покинутих: {removed}")
+          PY
