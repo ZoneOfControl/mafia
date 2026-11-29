@@ -1,5 +1,6 @@
 package ua.mafia.game
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.animation.AnimatedVisibility
@@ -282,8 +283,9 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
 @Composable
 private fun NarratorCard(vm: GameViewModel, r: Room) {
     val g = r.game
-    SectionCard {
-        Title("Пульт ведучого")
+    ThemedSection(accent = true) {
+        ThemedBadge(when (LookState.look) { Look.CASE -> "Рапорт ведучого"; Look.CINEMA -> "Режисерський пульт"; Look.CHICAGO -> "Стіл круп'є"; Look.NEON -> "Пульт ведучого" })
+        Spacer(Modifier.height(8.dp))
         when (g.state) {
             State.NIGHT -> {
                 Hint("Нічні ходи (бачиш лише ти):")
@@ -402,23 +404,24 @@ private fun OverCard(vm: GameViewModel, r: Room) {
     }
     val myRole = g.role(vm.myId)
     val won = myRole != null && myRole.team.name == g.winner
-    SectionCard {
+    ThemedSection(accent = true) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.EmojiEvents, null, Modifier.size(56.dp), tint = color)
-            Text(Logic.winnerText(g.winner), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = color)
-            if (myRole != null) Text(if (won) "Ти переміг(ла)!" else "Цього разу не пощастило.", color = Palette.muted)
-            Spacer(Modifier.height(12.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Team.entries.forEach { t ->
-                    val members = g.roles.keys.filter { g.role(it)?.team == t }
-                    if (members.isNotEmpty()) Text("${t.title}: " + members.joinToString { r.nameOf(it) }, style = MaterialTheme.typography.bodyMedium)
-                }
+            FinaleTitle(color)
+            Spacer(Modifier.height(6.dp))
+            Text(Logic.winnerText(g.winner), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = color, textAlign = TextAlign.Center)
+            if (myRole != null) Text(if (won) "Ти переміг(ла)!" else "Цього разу не пощастило.", color = Palette.muted, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            if (LookState.look == Look.CINEMA) Text("У РОЛЯХ", color = Palette.muted, style = MaterialTheme.typography.labelMedium)
+            Team.entries.forEach { t ->
+                val members = g.roles.keys.filter { g.role(it)?.team == t }
+                val tc = when (t) { Team.MAFIA -> Palette.red; Team.MANIAC -> Palette.purple; Team.TOWN -> Palette.blue }
+                if (members.isNotEmpty()) CreditLine(t.title, members.joinToString { "${r.nameOf(it)} (${g.role(it)!!.title})" }, tc)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             if (vm.isHost) ThemedButton(vm::newGame) {
                 Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text("Нова гра в цій кімнаті")
             } else Text("Нову партію почне ${r.nameOf(r.host)}.", color = Palette.muted)
-            OutlinedButton(vm::leave, Modifier.padding(top = 6.dp)) { Text("Вийти") }
+            ThemedLink("Вийти з кімнати", vm::leave)
         }
     }
 }

@@ -79,7 +79,7 @@ fun Chat(vm: GameViewModel, r: Room) {
     Column(Modifier.fillMaxSize()) {
         if (channels.size > 1) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             channels.forEach { c ->
-                FilterChip(ch == c, { ch = c }, label = { Text(channelTitle(c)) })
+                ThemedTab(ch == c, channelTitle(c), channelColor(c)) { ch = c }
             }
         }
         LazyColumn(
@@ -97,36 +97,13 @@ fun Chat(vm: GameViewModel, r: Room) {
 
 @Composable
 private fun Message(r: Room, m: Msg, me: String) {
-    if (m.ch == Channel.SYS) {
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-            Text(
-                m.text, Modifier.background(Palette.gold.copy(alpha = .10f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                color = Palette.gold, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, textAlign = TextAlign.Center,
-            )
-        }
-        return
-    }
+    if (m.ch == Channel.SYS) { SystemLine(m.text); return }
     val mine = m.from == me
     val narr = r.settings.human && m.from == r.narrator && m.ch == Channel.ALL && r.game.inGame
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         if (!mine) { Avatar(m.name, m.from, 28.dp); Spacer(Modifier.width(6.dp)) }
-        Column(
-            Modifier.widthIn(max = 320.dp)
-                .background(
-                    when {
-                        narr -> Palette.gold.copy(alpha = .16f)
-                        m.ch == Channel.MAFIA -> Palette.red.copy(alpha = if (mine) .30f else .18f)
-                        mine -> Color(0xFF34406A)
-                        else -> Color.White.copy(alpha = .07f)
-                    },
-                    RoundedCornerShape(14.dp),
-                ).padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            if (!mine) Text(
-                if (narr) "${m.name} · ведучий" else m.name,
-                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
-                color = if (narr) Palette.gold else avatarColor(m.from),
-            )
+        Column(Modifier.widthIn(max = 320.dp).bubble(mine, m.ch == Channel.MAFIA, narr)) {
+            if (!mine) BubbleName(if (narr) "${m.name} · ведучий" else m.name, if (narr) Palette.gold else if (LookState.look == Look.CASE) Palette.blue else avatarColor(m.from))
             Text(m.text, style = MaterialTheme.typography.bodyLarge)
         }
     }
@@ -146,7 +123,8 @@ private fun ChatInput(vm: GameViewModel, r: Room, ch: String) {
             enabled = blocked == null,
             placeholder = { Text(blocked ?: "Повідомлення · ${channelTitle(ch).lowercase()} чат", maxLines = 2) },
             maxLines = 4,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(if (LookState.look == Look.CINEMA || LookState.look == Look.CASE) 2.dp else 20.dp),
+            colors = themedFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),
         )
