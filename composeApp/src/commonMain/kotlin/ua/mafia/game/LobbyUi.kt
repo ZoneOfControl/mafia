@@ -1,5 +1,8 @@
 package ua.mafia.game
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -115,15 +118,14 @@ fun TwoPane(r: Room, myId: String, mainTitle: String, main: @Composable () -> Un
 
 @Composable
 fun LobbyScreen(vm: GameViewModel, r: Room) {
-    Column(Modifier.fillMaxSize()) {
+    RoomFrame(header = {
         RoomTopBar(vm, r, r.name, "Кімната ${vm.code} · ${r.players.size} гравців") {
             TextButton(vm::share) {
                 Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text(vm.code ?: "", fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             }
         }
-        TwoPane(r, vm.myId, "Кімната", main = { LobbyMain(vm, r) }, chat = { Chat(vm, r) })
-    }
+    }, body = { TwoPane(r, vm.myId, "Кімната", main = { LobbyMain(vm, r) }, chat = { Chat(vm, r) }) })
 }
 
 @Composable
@@ -153,6 +155,31 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
                     if (s.human && id == r.narrator) Icon(Icons.Filled.RecordVoiceOver, null, tint = Palette.gold, modifier = Modifier.size(18.dp))
                     if (host && id != vm.myId) IconButton({ vm.kick(id) }) { Icon(Icons.Filled.Close, "Прибрати", tint = Palette.muted) }
                 }
+            }
+        }
+
+        SectionCard {
+            Text("Оформлення", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(if (host) "Обери, як виглядатиме гра для всіх у кімнаті." else "Обирає власник кімнати.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Spacer(Modifier.height(8.dp))
+            val cur = Look.of(s.theme, vm.code ?: r.name)
+            Look.entries.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { l ->
+                        val sel = l == cur
+                        Row(
+                            Modifier.weight(1f).height(48.dp).choiceDecor(sel, Palette.gold)
+                                .clickable(enabled = host && !sel) { vm.setSettings(s.copy(theme = l.key)) }.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(14.dp).background(l.colors.accent, CircleShape).border(1.dp, l.colors.text.copy(alpha = .5f), CircleShape))
+                            Spacer(Modifier.width(8.dp))
+                            Text(l.title, color = choiceInk(sel), fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
         }
 
@@ -224,7 +251,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
 
         if (host) {
             if (err != null) Text(err, color = Palette.red, style = MaterialTheme.typography.bodyMedium)
-            Button(vm::start, Modifier.fillMaxWidth().height(52.dp), enabled = err == null && !vm.busy) {
+            ThemedButton(vm::start, Modifier.fillMaxWidth(), enabled = err == null && !vm.busy) {
                 Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Почати гру")
             }
         } else {

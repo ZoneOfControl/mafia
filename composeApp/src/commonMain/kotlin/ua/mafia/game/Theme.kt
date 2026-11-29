@@ -12,28 +12,29 @@ import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import org.jetbrains.compose.resources.Font
 import ua.mafia.game.res.Res
-import ua.mafia.game.res.roboto_bold
-import ua.mafia.game.res.roboto_regular
 
+/** Кольори активної теми (див. [Look]). Значення залежать від теми, тому це геттери. */
 object Palette {
-    val night = Color(0xFF0B0E1A)
-    val day = Color(0xFF1B1411)
-    val nightCard = Color(0xFF171C2E)
-    val dayCard = Color(0xFF2A201A)
-    val gold = Color(0xFFE3B65B)
-    val red = Color(0xFFE25555)
-    val blue = Color(0xFF79B8FF)
-    val purple = Color(0xFFB98AF0)
-    val muted = Color(0xFF9A9AA8)
-    val green = Color(0xFF6CCB8A)
+    val gold get() = LookState.look.colors.accent
+    val red get() = LookState.look.colors.red
+    val blue get() = LookState.look.colors.blue
+    val purple get() = LookState.look.colors.purple
+    val muted get() = LookState.look.colors.muted
+    val green get() = LookState.look.colors.green
+    val text get() = LookState.look.colors.text
+    val civilian get() = LookState.look.colors.civ
 }
 
 val Role.icon: ImageVector get() = when (this) {
@@ -50,7 +51,7 @@ val Role.icon: ImageVector get() = when (this) {
 val Role.color: Color get() = when (team) {
     Team.MAFIA -> Palette.red
     Team.MANIAC -> Palette.purple
-    Team.TOWN -> if (this == Role.CIVILIAN) Color(0xFFC9CDD8) else Palette.blue
+    Team.TOWN -> if (this == Role.CIVILIAN) Palette.civilian else Palette.blue
 }
 
 /** Колір аватарки за іменем. */
@@ -61,34 +62,37 @@ fun avatarColor(seed: String): Color {
 }
 
 @Composable
-fun MafiaTheme(content: @Composable () -> Unit) {
-    val roboto = FontFamily(
-        Font(Res.font.roboto_regular, FontWeight.Normal),
-        Font(Res.font.roboto_bold, FontWeight.Bold),
-    )
+fun MafiaTheme(look: Look, content: @Composable () -> Unit) {
+    val f = lookFonts(look)
+    val c = look.colors
     val base = Typography()
-    fun TextStyle.f() = copy(fontFamily = roboto)
+    val glow = when (look) {
+        Look.NEON -> Shadow(c.accent.copy(alpha = .85f), Offset.Zero, 14f)
+        Look.CHICAGO, Look.CINEMA -> Shadow(Color.Black.copy(alpha = .7f), Offset(0f, 2f), 6f)
+        else -> null
+    }
+    fun TextStyle.d() = copy(fontFamily = f.display, shadow = glow)
+    fun TextStyle.b() = copy(fontFamily = f.body)
+    fun TextStyle.l() = copy(fontFamily = f.label, letterSpacing = if (look == Look.CASE) letterSpacing else 1.2.sp)
     val typo = Typography(
-        displayLarge = base.displayLarge.f(), displayMedium = base.displayMedium.f(), displaySmall = base.displaySmall.f(),
-        headlineLarge = base.headlineLarge.f(), headlineMedium = base.headlineMedium.f(), headlineSmall = base.headlineSmall.f(),
-        titleLarge = base.titleLarge.f(), titleMedium = base.titleMedium.f(), titleSmall = base.titleSmall.f(),
-        bodyLarge = base.bodyLarge.f(), bodyMedium = base.bodyMedium.f(), bodySmall = base.bodySmall.f(),
-        labelLarge = base.labelLarge.f(), labelMedium = base.labelMedium.f(), labelSmall = base.labelSmall.f(),
+        displayLarge = base.displayLarge.d(), displayMedium = base.displayMedium.d(), displaySmall = base.displaySmall.d(),
+        headlineLarge = base.headlineLarge.d(), headlineMedium = base.headlineMedium.d(), headlineSmall = base.headlineSmall.d(),
+        titleLarge = base.titleLarge.d(), titleMedium = base.titleMedium.d(), titleSmall = base.titleSmall.l(),
+        bodyLarge = base.bodyLarge.b(), bodyMedium = base.bodyMedium.b(), bodySmall = base.bodySmall.b(),
+        labelLarge = base.labelLarge.l(), labelMedium = base.labelMedium.l(), labelSmall = base.labelSmall.l(),
     )
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Palette.gold,
-            onPrimary = Color(0xFF231A05),
-            secondary = Palette.red,
-            background = Palette.night,
-            surface = Palette.nightCard,
-            surfaceVariant = Color(0xFF22283D),
-            surfaceContainer = Palette.nightCard,
-            surfaceContainerHigh = Color(0xFF1F2538),
-            surfaceContainerHighest = Color(0xFF262C42),
-            error = Palette.red,
-        ),
-        typography = typo,
-        content = content,
+    val scheme = if (look.lightPanel) lightColorScheme(
+        primary = c.accent, onPrimary = c.onAccent, secondary = c.red,
+        background = c.surface, onBackground = c.text, surface = c.surface, onSurface = c.text,
+        surfaceVariant = c.surface2, onSurfaceVariant = c.muted, surfaceContainer = c.surface,
+        surfaceContainerHigh = c.surface2, surfaceContainerHighest = c.surface2, outline = c.muted, error = c.red,
+    ) else darkColorScheme(
+        primary = c.accent, onPrimary = c.onAccent, secondary = c.red,
+        background = c.surface, onBackground = c.text, surface = c.surface, onSurface = c.text,
+        surfaceVariant = c.surface2, onSurfaceVariant = c.muted, surfaceContainer = c.surface,
+        surfaceContainerHigh = c.surface2, surfaceContainerHighest = c.surface2, outline = c.muted, error = c.red,
     )
+    CompositionLocalProvider(LocalFonts provides f) {
+        MaterialTheme(colorScheme = scheme, typography = typo, content = content)
+    }
 }

@@ -50,6 +50,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -69,13 +72,21 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 @Composable
-fun MafiaApp(vm: GameViewModel) = MafiaTheme {
+fun MafiaApp(vm: GameViewModel) {
     val r = vm.room
-    val isDay = r?.game?.state in setOf(State.DAY, State.VOTE, State.DEFENSE, State.REVOTE)
-    val bg by animateColorAsState(if (isDay) Palette.day else Palette.night, tween(1200))
-    // contentColor задаємо явно: для анімованого денного тла contentColorFor() не знаходить пари
-    // в colorScheme і повертає чорний — удень текст ставав чорним на темному.
-    Surface(Modifier.fillMaxSize(), color = bg, contentColor = MaterialTheme.colorScheme.onBackground) {
+    val look = r?.let { Look.of(it.settings.theme, vm.code ?: it.name) } ?: Look.CASE
+    val night = r?.game?.state == State.NIGHT
+    // Палітра читає ці значення під час композиції; зміна теми перебудовує екран повністю (key).
+    LookState.look = look
+    LookState.night = night
+    key(look) { MafiaTheme(look) { MafiaRoot(vm, look, night) } }
+}
+
+@Composable
+private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
+    val r = vm.room
+    LookBackground(look, night) {
+      CompositionLocalProvider(LocalContentColor provides look.colors.text) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (vm.offline) Row(
                 Modifier.fillMaxWidth().background(Palette.red.copy(alpha = .25f)).padding(6.dp),
@@ -90,12 +101,13 @@ fun MafiaApp(vm: GameViewModel) = MafiaTheme {
                 // Умова «лобі» рахується окремо: ланцюжок «r == null / r.game.state == ...» компілятор
                 // Kotlin/Wasm у production-збірці перетворював на switch по r і падав (illegal cast).
                 val lobby = r?.game?.inLobby ?: false
-                if (r == null) MenuScreen(vm)
+                if (r == null) RoomFrame(header = {}, body = { MenuScreen(vm) })
                 else if (lobby) LobbyScreen(vm, r)
                 else GameScreen(vm, r)
                 vm.toast?.let { Toast(it) { vm.toast = null } }
             }
         }
+      }
     }
     vm.error?.let { e ->
         AlertDialog(
@@ -168,7 +180,7 @@ private fun MenuScreen(vm: GameViewModel) {
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Button(vm::create, Modifier.fillMaxWidth().height(52.dp), enabled = !vm.busy) {
+            ThemedButton(vm::create, Modifier.fillMaxWidth(), enabled = !vm.busy) {
                 Icon(Icons.Filled.Add, null); Spacer(Modifier.width(8.dp)); Text("Створити кімнату")
             }
             Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,18 +217,7 @@ private fun MenuScreen(vm: GameViewModel) {
 // ---------- Спільні елементи ----------
 
 @Composable
-fun Avatar(name: String, id: String, size: Dp = 36.dp, dead: Boolean = false) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(if (dead) Color(0xFF3A3A44) else avatarColor(id)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            name.trim().firstOrNull()?.uppercase() ?: "?",
-            color = if (dead) Palette.muted else Color(0xFF14141C),
-            fontWeight = FontWeight.Bold, fontSize = (size.value * .45f).sp,
-        )
-    }
-}
+fun Avatar(name: String, id: String, size: Dp = 36.dp, dead: Boolean = false) = ThemedAvatar(name, id, size, dead)
 
 @Composable
 fun Stepper(value: Int, onChange: (Int) -> Unit, enabled: Boolean, min: Int, max: Int, step: Int = 1, format: (Int) -> String = { "$it" }) {
@@ -228,13 +229,7 @@ fun Stepper(value: Int, onChange: (Int) -> Unit, enabled: Boolean, min: Int, max
 }
 
 @Composable
-fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(
-        modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = .05f)),
-        shape = RoundedCornerShape(16.dp),
-    ) { Column(Modifier.padding(14.dp)) { content() } }
-}
+fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) = ThemedSection(modifier) { content() }
 
 @Composable
 fun RulesButton() {

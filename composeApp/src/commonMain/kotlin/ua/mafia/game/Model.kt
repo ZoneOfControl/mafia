@@ -77,6 +77,8 @@ data class Settings(
     val journalist: Boolean = false,
     /** Показувати роль загиблого. */
     val openRoles: Boolean = true,
+    /** Оформлення кімнати (Look.key); порожнє — обирається за кодом кімнати. */
+    val theme: String = "",
     val nightSec: Int = 45,
     val daySec: Int = 120,
     val voteSec: Int = 30,

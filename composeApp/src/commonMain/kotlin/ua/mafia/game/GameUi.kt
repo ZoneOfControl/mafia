@@ -1,5 +1,7 @@
 package ua.mafia.game
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -81,28 +83,17 @@ private fun nextLabel(g: Game) = when (g.state) {
 @Composable
 fun GameScreen(vm: GameViewModel, r: Room) {
     val g = r.game
-    Column(Modifier.fillMaxSize()) {
+    RoomFrame(header = {
         RoomTopBar(vm, r, phaseTitle(g), "${r.name} · кімната ${vm.code}") {
             if (g.inGame) TimerChip(g.phaseEnd - vm.clock, r.settings.human)
         }
-        TwoPane(r, vm.myId, "Гра", main = { GameMain(vm, r) }, chat = { Chat(vm, r) })
-    }
+    }, body = { TwoPane(r, vm.myId, "Гра", main = { GameMain(vm, r) }, chat = { Chat(vm, r) }) })
 }
 
 @Composable
 private fun TimerChip(leftMs: Long, soft: Boolean) {
     val s = (leftMs / 1000).coerceAtLeast(0)
-    val urgent = s <= 10 && !soft
-    Row(
-        Modifier.background((if (urgent) Palette.red else Color.White).copy(alpha = .10f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Timer, null, Modifier.size(16.dp), tint = if (urgent) Palette.red else Palette.muted)
-        Spacer(Modifier.width(4.dp))
-        Text("${s / 60}:${(s % 60).toString().padStart(2, '0')}", fontWeight = FontWeight.Bold,
-            color = if (urgent) Palette.red else if (soft) Palette.muted else Color.Unspecified)
-    }
+    ThemedTimer("${s / 60}:${(s % 60).toString().padStart(2, '0')}", urgent = s <= 10 && !soft, soft = soft)
 }
 
 @Composable
@@ -126,8 +117,8 @@ private fun GameMain(vm: GameViewModel, r: Room) {
 @Composable
 private fun NewsCard(g: Game) {
     if (g.news.isBlank()) return
-    Surface(shape = RoundedCornerShape(16.dp), color = Palette.gold.copy(alpha = .12f), border = BorderStroke(1.dp, Palette.gold.copy(alpha = .35f))) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    ThemedSection(accent = true) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(phaseIcon(g), null, tint = Palette.gold)
             Spacer(Modifier.width(12.dp))
             Text(g.news, style = MaterialTheme.typography.bodyLarge)
@@ -173,17 +164,17 @@ private fun MyRoleCard(vm: GameViewModel, r: Room) {
 @Composable
 private fun Choice(r: Room, id: String, selected: Boolean, onClick: () -> Unit, extra: String = "", accent: Color = Palette.gold) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp)
-            .background(if (selected) accent.copy(alpha = .18f) else Color.White.copy(alpha = .04f), RoundedCornerShape(12.dp))
-            .border(1.dp, if (selected) accent else Color.Transparent, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).choiceDecor(selected, accent)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+      CompositionLocalProvider(LocalContentColor provides choiceInk(selected)) {
         if (id == SKIP) Icon(Icons.Filled.SkipNext, null, Modifier.size(28.dp), tint = Palette.muted) else Avatar(r.nameOf(id), id, 28.dp)
         Spacer(Modifier.width(10.dp))
         Text(if (id == SKIP) "Утриматись" else r.nameOf(id), Modifier.weight(1f), fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
         if (extra.isNotEmpty()) Text(extra, color = Palette.muted, style = MaterialTheme.typography.bodySmall)
-        if (selected) { Spacer(Modifier.width(6.dp)); Icon(Icons.Filled.Check, null, tint = accent) }
+        if (selected) { Spacer(Modifier.width(6.dp)); Icon(Icons.Filled.Check, null, tint = if (LookState.look == Look.CINEMA) Color(0xFF9A1C22) else accent) }
+      }
     }
 }
 
@@ -254,7 +245,7 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
                 Hint("Сперечайтесь у чаті, хто мафія. Коли всі готові — голосування почнеться раніше.")
                 val ready = g.ready.count { it.value == g.phase && g.alive(it.key) }
                 val done = g.ready[me] == g.phase
-                Button(vm::ready, Modifier.fillMaxWidth(), enabled = !done) {
+                ThemedButton(vm::ready, Modifier.fillMaxWidth(), enabled = !done) {
                     Icon(Icons.Filled.HowToVote, null); Spacer(Modifier.width(8.dp))
                     Text(if (done) "Готовий(а) · $ready з ${g.aliveIds.size}" else "Готовий(а) до голосування · $ready з ${g.aliveIds.size}")
                 }
@@ -277,7 +268,7 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
                 Hint("Говорять: ${g.nominees.keys.joinToString { r.nameOf(it) }}. Решта слухає й готується до переголосування.")
                 if (me in g.nominees) {
                     val done = g.ready[me] == g.phase
-                    Button(vm::ready, Modifier.fillMaxWidth(), enabled = !done) { Text(if (done) "Захист завершено" else "Я все сказав(ла)") }
+                    ThemedButton(vm::ready, Modifier.fillMaxWidth(), enabled = !done) { Text(if (done) "Захист завершено" else "Я все сказав(ла)") }
                 }
             }
         }
@@ -318,7 +309,7 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Button(vm::next, Modifier.fillMaxWidth(), enabled = !vm.busy) {
+        ThemedButton(vm::next, Modifier.fillMaxWidth(), enabled = !vm.busy) {
             Icon(Icons.Filled.SkipNext, null); Spacer(Modifier.width(8.dp)); Text(nextLabel(g))
         }
         Hint("Щоб вивести гравця з гри вручну, натисни на значок серця біля нього в списку.")
@@ -424,7 +415,7 @@ private fun OverCard(vm: GameViewModel, r: Room) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (vm.isHost) Button(vm::newGame, colors = ButtonDefaults.buttonColors()) {
+            if (vm.isHost) ThemedButton(vm::newGame) {
                 Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text("Нова гра в цій кімнаті")
             } else Text("Нову партію почне ${r.nameOf(r.host)}.", color = Palette.muted)
             OutlinedButton(vm::leave, Modifier.padding(top = 6.dp)) { Text("Вийти") }

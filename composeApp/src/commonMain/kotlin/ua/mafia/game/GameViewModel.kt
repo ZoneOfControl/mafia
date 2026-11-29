@@ -119,7 +119,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             r.putRoom(c, Room(
                 name = RoomNames.random(), host = myId, created = t,
                 players = mapOf(myId to me(t)),
-                settings = Settings(narratorId = myId),
+                settings = Settings(narratorId = myId, theme = Look.random().key),
                 chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
             ))
             enter(c)
