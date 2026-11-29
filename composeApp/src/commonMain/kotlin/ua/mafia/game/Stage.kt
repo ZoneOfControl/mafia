@@ -173,14 +173,12 @@ fun RoomFrame(header: @Composable () -> Unit, body: @Composable () -> Unit) {
             Look.CASE -> {
                 val pad = Modifier.padding(start = side(14f), end = side(14f), top = inset(92f), bottom = if (g.wide) 16.dp else 14.dp)
                 Box(pad.fillMaxSize().shadow(10.dp, RoundedCornerShape(2.dp)).paper(night))
-                // Олівці й лупа (вночі — перекинута чашка й лампа) лежать поверх аркуша
-                RootAligned(frameLeft, frameTop) {
-                    FullImage(if (night) Res.drawable.case_over_night else Res.drawable.case_over_day, g.wide)
-                }
+                // Олівці й лупа (вночі — чашка, олівець і лампа) лежать по кутах аркуша.
+                // Невеликі й частково за краєм екрана, щоб не залазити на текст і не займати смугу знизу.
+                if (!g.wide) RootAligned(frameLeft, frameTop) { CaseProps(night) }
                 Column(pad.fillMaxSize().padding(start = 30.dp, end = 4.dp, top = 6.dp)) {
                     header()
-                    // знизу аркуша лежать олівці й лупа — вміст закінчується над ними
-                    Box(Modifier.weight(1f).padding(bottom = if (g.wide) 0.dp else 48.dp * g.s)) { body() }
+                    Box(Modifier.weight(1f).padding(bottom = if (g.wide) 0.dp else 40.dp * g.s)) { body() }
                 }
             }
             Look.CINEMA -> {
@@ -197,12 +195,33 @@ fun RoomFrame(header: @Composable () -> Unit, body: @Composable () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(if (g.wide) 110.dp else inset(176f, 64.dp)), contentAlignment = Alignment.BottomStart) { header() }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     FeltTable(night)
-                    Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = if (g.wide) 0.dp else 78.dp * g.s)) { body() }
+                    Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = if (g.wide) 0.dp else 50.dp * g.s)) { body() }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun CaseProps(night: Boolean) {
+    val w = LocalStage.current.w
+    Box(Modifier.fillMaxSize()) {
+        if (night) {
+            CaseProp(Res.drawable.case_lamp_night, w * .44f, Alignment.TopEnd)
+            CaseProp(Res.drawable.case_cup_night, w * .26f, Alignment.BottomStart, y = 6.dp)
+            CaseProp(Res.drawable.case_lens_night, w * .30f, Alignment.BottomEnd, y = 4.dp)
+        } else {
+            CaseProp(Res.drawable.case_pencils_day, w * .27f, Alignment.BottomStart, y = 14.dp)
+            CaseProp(Res.drawable.case_lens_day, w * .11f, Alignment.BottomEnd, x = 6.dp, y = 8.dp)
+        }
+    }
+}
+
+@Composable
+private fun CaseProp(res: DrawableResource, width: Dp, align: Alignment, x: Dp = 0.dp, y: Dp = 0.dp) =
+    Box(Modifier.fillMaxSize(), contentAlignment = align) {
+        Image(painterResource(res), null, Modifier.offset(x, y).width(width), contentScale = ContentScale.FillWidth)
+    }
 
 /** Розміщує вміст на весь екран (як фон), навіть якщо рамка менша — щоб збігалися малюнки. */
 @Composable
@@ -325,14 +344,16 @@ private fun FeltTable(night: Boolean) {
         }
         // Речі на столі — по краях, щоб не заважати
         val k = g.s
+        // Невисокі й частково за нижнім краєм — уміщуються в смугу під вмістом (50 dp) і не залазять на текст
         if (g.wide) Unit else if (night) {
-            Prop(Res.drawable.chi_ashtray, 84.dp * k, Alignment.BottomStart, x = 8.dp, y = (-70).dp * k, rot = -6f)
-            Prop(Res.drawable.chi_glass, 100.dp * k, Alignment.BottomEnd, x = 0.dp, y = (-40).dp * k)
-            Prop(Res.drawable.chi_chips_pile, 110.dp * k, Alignment.BottomStart, x = 4.dp, y = (-8).dp)
-            Prop(Res.drawable.chi_cards_mixed, 150.dp * k, Alignment.BottomCenter, x = 0.dp, y = (-26).dp * k, rot = -7f)
+            Prop(Res.drawable.chi_chips_pile, 92.dp * k, Alignment.BottomStart, x = 2.dp, y = 6.dp)
+            Prop(Res.drawable.chi_cards_mixed, 130.dp * k, Alignment.BottomCenter, x = (-10).dp, y = (-8).dp * k, rot = -7f)
+            Prop(Res.drawable.chi_ashtray, 62.dp * k, Alignment.BottomEnd, x = (-66).dp * k, y = (-4).dp, rot = -6f)
+            Prop(Res.drawable.chi_glass, 56.dp * k, Alignment.BottomEnd, x = 2.dp, y = 10.dp)
         } else {
-            Prop(Res.drawable.chi_stacks_group, 160.dp * k, Alignment.BottomStart, x = (-12).dp, y = (-6).dp)
-            Prop(Res.drawable.chi_glass, 96.dp * k, Alignment.BottomEnd, x = 0.dp, y = (-30).dp * k)
+            Prop(Res.drawable.chi_stacks_group, 130.dp * k, Alignment.BottomStart, x = (-10).dp, y = 8.dp)
+            Prop(Res.drawable.chi_cards_faceup, 108.dp * k, Alignment.BottomCenter, x = 14.dp, y = (-4).dp, rot = 5f)
+            Prop(Res.drawable.chi_glass, 58.dp * k, Alignment.BottomEnd, x = 2.dp, y = 10.dp)
         }
     }
 }
