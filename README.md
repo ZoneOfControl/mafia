@@ -3,7 +3,7 @@
 Онлайн-гра **«Мафія»** для компанії друзів. Кожен грає зі свого пристрою: Android, Mac або просто в браузері (зокрема на iPhone). Обговорення — у чаті гри, у мафії свій таємний чат. Вести гру може застосунок або один з гравців.
 
 **[▶ Грати в браузері (iPhone, будь-який телефон чи комп'ютер)](https://zoneofcontrol.github.io/mafia/)**
-**[⬇ Android (APK)](https://github.com/ZoneOfControl/mafia/raw/main/update/Mafia.apk)** · Android 8.0 і новіші
+**[🤖 Android — бета-тест у Google Play](https://t.me/bletchtopridumat?text=%D0%9F%D1%80%D0%B8%D0%B2%D1%96%D1%82%21%20%D0%A5%D0%BE%D1%87%D1%83%20%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%88%D0%B5%D0%BD%D0%BD%D1%8F%20%D0%BD%D0%B0%20%D0%B1%D0%B5%D1%82%D0%B0-%D1%82%D0%B5%D1%81%D1%82%20%D0%9C%D0%B0%D1%84%D1%96%D1%97%20%D0%B2%20Google%20Play%20%F0%9F%8E%AD%0A%D0%9C%D1%96%D0%B9%20Gmail%3A%20)** · напиши свій Gmail, і отримаєш запрошення
 **[⬇ Mac (DMG)](https://github.com/ZoneOfControl/mafia/releases/latest/download/Mafia.dmg)** · Mac з процесором Apple (M1 і новіші)
 
 Телефони, Маки й браузери грають разом у тих самих кімнатах.
@@ -50,9 +50,9 @@
 **Браузер / iPhone.** Відкрий [zoneofcontrol.github.io/mafia](https://zoneofcontrol.github.io/mafia/). На iPhone потрібна iOS 18.2 або новіша. Щоб гра була як застосунок: «Поділитися» → «На екран „Додому“».
 
 **Android**
-1. Відкрий на телефоні [це посилання](https://github.com/ZoneOfControl/mafia/raw/main/update/Mafia.apk) — почнеться завантаження.
-2. Відкрий завантажений файл. Якщо Android попросить, дозволь встановлення з цього джерела.
-3. Готово. Коли вийде нова версія, застосунок покаже кнопку «Завантажити» — відкрий завантажений файл і встанови поверх старої.
+1. Напиши автору в Telegram ([@bletchtopridumat](https://t.me/bletchtopridumat?text=%D0%9F%D1%80%D0%B8%D0%B2%D1%96%D1%82%21%20%D0%A5%D0%BE%D1%87%D1%83%20%D0%B7%D0%B0%D0%BF%D1%80%D0%BE%D1%88%D0%B5%D0%BD%D0%BD%D1%8F%20%D0%BD%D0%B0%20%D0%B1%D0%B5%D1%82%D0%B0-%D1%82%D0%B5%D1%81%D1%82%20%D0%9C%D0%B0%D1%84%D1%96%D1%97%20%D0%B2%20Google%20Play%20%F0%9F%8E%AD%0A%D0%9C%D1%96%D0%B9%20Gmail%3A%20)) свій Gmail — прийде запрошення в закритий бета-тест у Google Play.
+2. Відкрий посилання із запрошення, натисни «Стати тестувальником» і встанови гру з Play Маркету.
+3. Оновлення приходять самі через Google Play. Якщо в тебе стоїть стара версія з APK, видаляти її не треба: після запрошення Play просто оновить її.
 
 Якщо Play Protect попередить про невідомий застосунок — натисни «Надіслати на перевірку», а потім встанови. Застосунок просить лише доступ до інтернету. Деталі — у [PRIVACY.md](PRIVACY.md).
 
@@ -78,7 +78,7 @@
 ### Як випустити оновлення
 1. Збільш `appVersionCode` і `appVersionName` у `composeApp/build.gradle.kts`.
 2. Запуш у `main`. GitHub Actions сам:
-   - збере й підпише APK, покладе в `update/Mafia.apk` і оновить `update/version.json` — гравці на Android побачать кнопку «Завантажити»;
+   - зібере AAB для Google Play (Artifacts запуску) і оновить номер версії в `update/version.json` — APK більше не публікується, Android-гравці оновлюються через Play;
    - опублікує веб-версію на GitHub Pages;
    - збере `Mafia.dmg` і викладе в Releases як `v<версія>`.
 

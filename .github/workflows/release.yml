@@ -1,6 +1,7 @@
 # Збірка всіх платформ (Android, веб, Mac).
 # Автозбірка при пуші коду в main:
-#  • Android — підписаний APK у update/Mafia.apk + update/version.json (гравцям приходить оновлення);
+#  • Android — лише через Google Play (закритий бета-тест). APK більше не публікується: у update/version.json
+#    поле apk веде в особисті повідомлення автора по запрошення, тож старі APK-версії покажуть туди кнопку;
 #  • веб (для iPhone і будь-якого браузера) — на GitHub Pages;
 #  • Mac (Apple Silicon) — Mafia.dmg у Releases;
 #  • Google Play — Mafia-play.aab в Artifacts запуску (збірка без APK-оновлень, завантажити вручну в Play Console).
@@ -57,7 +58,7 @@ jobs:
           MAFIA_KEY_PASSWORD: ${{ secrets.MAFIA_STORE_PASSWORD }}
           MAFIA_KEY_ALIAS: mafia
           MAFIA_SERVER: ${{ secrets.MAFIA_SERVER }}
-        run: gradle :composeApp:desktopTest :composeApp:assembleRelease -PmafiaServer="$MAFIA_SERVER" --no-daemon
+        run: gradle :composeApp:desktopTest -PmafiaServer="$MAFIA_SERVER" --no-daemon
 
       - name: Збірка AAB для Google Play
         env:
@@ -83,20 +84,19 @@ jobs:
         run: |
           code=$(grep -oP 'val appVersionCode\s*=\s*\K\d+' composeApp/build.gradle.kts)
           name=$(grep -oP 'val appVersionName\s*=\s*"\K[^"]+' composeApp/build.gradle.kts)
-          cp composeApp/build/outputs/apk/release/composeApp-release.apk update/Mafia.apk
           jq --argjson c "$code" --arg n "$name" --arg notes "$NOTES" \
              '.versionCode=$c | .versionName=$n | (if $notes != "" then .notes=$notes else . end)' \
              update/version.json > "$RUNNER_TEMP/v.json" && mv "$RUNNER_TEMP/v.json" update/version.json
           echo "Версія $name ($code)"
 
-      - name: Опублікувати APK
+      - name: Опублікувати version.json
         run: |
           rm -f "$RUNNER_TEMP/mafia.jks"
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git add update/
           git diff --cached --quiet && { echo "Нічого не змінилось"; exit 0; }
-          git commit -m "Автозбірка APK $(jq -r .versionName update/version.json)"
+          git commit -m "Автозбірка $(jq -r .versionName update/version.json)"
           git pull --rebase
           git push
 
@@ -147,5 +147,5 @@ jobs:
           name=$(sed -n 's/.*val appVersionName *= *"\([^"]*\)".*/\1/p' composeApp/build.gradle.kts)
           tag="v$name"
           gh release view "$tag" >/dev/null 2>&1 || \
-            gh release create "$tag" --title "Мафія $name" --notes "Android: update/Mafia.apk у репозиторії. Веб: ${{ github.server_url }}/${{ github.repository }} → посилання в README. Mac (Apple Silicon): Mafia.dmg нижче."
+            gh release create "$tag" --title "Мафія $name" --notes "Android: бета-тест у Google Play (запрошення — в README). Веб: ${{ github.server_url }}/${{ github.repository }} → посилання в README. Mac (Apple Silicon): Mafia.dmg нижче."
           gh release upload "$tag" Mafia.dmg --clobber

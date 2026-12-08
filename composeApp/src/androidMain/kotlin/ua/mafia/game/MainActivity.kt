@@ -83,6 +83,8 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String {
         openUrl(info.url)
+        // APK більше не публікується: version.json веде в особисті автора по запрошення в бета-тест Google Play.
+        if ("t.me/" in info.url) return "Напиши свій Gmail — отримаєш запрошення в бета-тест у Google Play. Потім онови гру з Play Маркету — видаляти цю версію не треба."
         return "Завантажується нова версія. Відкрий завантажений файл і встанови його поверх старої."
     }
 
