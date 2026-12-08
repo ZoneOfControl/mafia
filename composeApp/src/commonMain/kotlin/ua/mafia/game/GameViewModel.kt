@@ -144,7 +144,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             r.putRoom(c, Room(
                 name = RoomNames.random(), host = myId, created = t,
                 players = mapOf(myId to me(t)),
-                settings = Settings(narratorId = myId, theme = Look.random().key),
+                settings = Settings(narratorId = myId, theme = Look.random(ownsThemes).key),
                 chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
             ))
             enter(c)
@@ -341,9 +341,24 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     val isHost get() = room?.host == myId
     val isNarrator get() = room?.let { it.settings.human && it.narrator == myId } ?: false
 
+    /** Платні теми куплено (Android) — інакше власник кімнати може обрати лише безкоштовні. */
+    val ownsThemes get() = pf.store?.state?.value?.owned == true
+
     fun setSettings(s: Settings) {
         if (!isHost || room?.game?.inGame == true) return
+        val cur = room?.settings?.theme
+        if (s.theme != cur && Look.of(s.theme).paid && !ownsThemes) return
         act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
+    }
+
+    /** Натиснули на платну тему без покупки. */
+    fun lockedTheme() {
+        val st = pf.store
+        toast = when {
+            st == null -> "Платні теми можна купити в Android-версії з Google Play. У чужих кімнатах ти їх бачиш і так."
+            !st.state.value.ready -> "Google Play ще підключається. Спробуй за кілька секунд."
+            else -> st.buy()
+        }
     }
 
     fun kick(id: String) {

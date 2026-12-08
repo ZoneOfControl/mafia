@@ -17,6 +17,8 @@ interface Platform {
     val updateKey: String?
     val updateLabel: String get() = "Оновити"
     val isWeb: Boolean get() = false
+    /** Покупки в застосунку: лише Android (Google Play). */
+    val store: Store? get() = null
 
     fun load(key: String): String?
     fun save(key: String, value: String?)

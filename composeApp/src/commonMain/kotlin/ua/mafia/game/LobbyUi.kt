@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -43,6 +44,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -163,23 +165,44 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
             Text(if (host) "Обери, як виглядатиме гра для всіх у кімнаті." else "Обирає власник кімнати.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             Spacer(Modifier.height(8.dp))
-            val cur = Look.of(s.theme, vm.code ?: r.name)
+            val cur = Look.of(s.theme)
+            val shop = vm.pf.store?.state?.collectAsState()?.value
+            val owned = shop?.owned == true
             Look.entries.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { l ->
                         val sel = l == cur
+                        val locked = l.paid && !owned
                         Row(
                             Modifier.weight(1f).height(48.dp).choiceDecor(sel, Palette.gold)
-                                .clickable(enabled = host && !sel) { vm.setSettings(s.copy(theme = l.key)) }.padding(horizontal = 10.dp),
+                                .clickable(enabled = host && !sel) { if (locked) vm.lockedTheme() else vm.setSettings(s.copy(theme = l.key)) }
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(14.dp).background(l.colors.accent, CircleShape).border(1.dp, l.colors.text.copy(alpha = .5f), CircleShape))
                             Spacer(Modifier.width(8.dp))
-                            Text(l.title, color = choiceInk(sel), fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyMedium)
+                            Text(l.title, color = choiceInk(sel), fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            if (locked && host) Icon(Icons.Filled.Lock, "Платна тема", tint = Palette.muted, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+            }
+            if (host && !owned) {
+                Spacer(Modifier.height(2.dp))
+                if (shop != null) {
+                    Button({ vm.lockedTheme() }, Modifier.fillMaxWidth(), enabled = shop.ready) {
+                        Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(shop.price?.let { "Відкрити 3 нуарні теми — $it" } ?: "Відкрити 3 нуарні теми")
+                    }
+                    Text("Разова покупка в Google Play. Є промокод? Його можна ввести у вікні оплати.",
+                        style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                } else {
+                    Text("Кіно, Чикаго і Неонуар відкриваються покупкою в Android-версії з Google Play. У чужих кімнатах ти бачиш їх і так.",
+                        style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                }
             }
         }
 

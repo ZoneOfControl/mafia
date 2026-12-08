@@ -26,15 +26,25 @@ class MainActivity : ComponentActivity() {
         intent?.data?.getQueryParameter("room")?.let { game.vm.joinCode = it }
         setContent { MafiaApp(game.vm) }
     }
+
+    override fun onResume() {
+        super.onResume()
+        game.store.activity = java.lang.ref.WeakReference(this)
+        game.store.refresh()
+    }
 }
 
 /** Тримає [GameViewModel] живим при поворотах екрана. */
 class AndroidGame(app: Application) : AndroidViewModel(app) {
-    val vm = GameViewModel(AndroidPlatform(app), viewModelScope)
+    private val platform = AndroidPlatform(app)
+    val store get() = platform.playStore
+    val vm = GameViewModel(platform, viewModelScope)
 }
 
 class AndroidPlatform(private val app: Application) : Platform {
     private val prefs = app.getSharedPreferences("mafia", Context.MODE_PRIVATE)
+    val playStore = PlayStore(app, prefs)
+    override val store: Store = playStore
     // Оновлення не встановлюються самі: застосунок лише відкриває посилання на новий APK у браузері.
     // Так йому не потрібен дозвіл на встановлення інших застосунків, на який реагує Play Protect.
     // У збірці для Google Play (-Pplay=true) перевірки немає зовсім: там оновлює сам Play.

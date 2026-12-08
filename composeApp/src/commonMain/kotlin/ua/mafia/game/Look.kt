@@ -16,13 +16,13 @@ class LookColors(
     val surface: Color, val surface2: Color,
 )
 
-/** Оформлення кімнати: обирає власник, за замовчуванням — випадкове. */
-enum class Look(val key: String, val title: String, val lightPanel: Boolean, val colors: LookColors) {
+/** Оформлення кімнати: обирає власник. «Справа» безкоштовна, решта — набір у Google Play ([THEMES_PRODUCT]). */
+enum class Look(val key: String, val title: String, val lightPanel: Boolean, val colors: LookColors, val paid: Boolean = true) {
     CASE("case", "Справа №", true, LookColors(
         text = Color(0xFF1F1B16), muted = Color(0xFF5C5240), accent = Color(0xFFA3201C), onAccent = Color.White,
         red = Color(0xFF9A1B15), blue = Color(0xFF1F4B8A), purple = Color(0xFF5B2A86), green = Color(0xFF2E6B3A), civ = Color(0xFF3B342A),
         surface = Color(0xFFE9DFC5), surface2 = Color(0xFFDDD0B2),
-    )),
+    ), paid = false),
     CINEMA("cinema", "Кіно", false, LookColors(
         text = Color(0xFFF1E4C6), muted = Color(0xFFB9A582), accent = Color(0xFFD9AD55), onAccent = Color(0xFF1B0A0C),
         red = Color(0xFFFF6A6A), blue = Color(0xFF8FB8FF), purple = Color(0xFFC9A0FF), green = Color(0xFF7FD39A), civ = Color(0xFFD8CCB0),
@@ -40,10 +40,11 @@ enum class Look(val key: String, val title: String, val lightPanel: Boolean, val
     ));
 
     companion object {
-        /** Тема кімнати: збережена власником, інакше — стабільно «випадкова» за кодом кімнати. */
-        fun of(key: String, seed: String): Look =
-            entries.firstOrNull { it.key == key } ?: entries[(seed.hashCode() and 0x7fffffff) % entries.size]
-        fun random(): Look = entries.random()
+        /** Тема кімнати: збережена власником, інакше — безкоштовна «Справа». */
+        @Suppress("UNUSED_PARAMETER")
+        fun of(key: String, seed: String = ""): Look = entries.firstOrNull { it.key == key } ?: CASE
+        /** Випадкова тема з доступних гравцеві: без покупки — лише безкоштовні. */
+        fun random(owned: Boolean): Look = entries.filter { owned || !it.paid }.random()
     }
 }
 

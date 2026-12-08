@@ -74,7 +74,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun MafiaApp(vm: GameViewModel) {
     val r = vm.room
-    val look = r?.let { Look.of(it.settings.theme, vm.code ?: it.name) } ?: Look.CASE
+    val look = r?.let { Look.of(it.settings.theme) } ?: Look.CASE
     val night = r?.game?.state == State.NIGHT
     // Палітра читає ці значення під час композиції; зміна теми перебудовує екран повністю (key).
     LookState.look = look
