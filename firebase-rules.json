@@ -8,6 +8,15 @@
         ".write": true,
         ".validate": "$code.matches(/^[0-9]{5}$/)"
       }
+    },
+    "promo": {
+      "$code": {
+        ".read": true,
+        ".validate": "$code.matches(/^[A-Z0-9]{10}$/)",
+        "used": {
+          ".write": "!data.exists() && newData.isString() && newData.val().length < 64"
+        }
+      }
     }
   }
 }

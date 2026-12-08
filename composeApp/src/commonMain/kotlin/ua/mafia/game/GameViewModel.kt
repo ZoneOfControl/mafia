@@ -250,6 +250,11 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     private fun onRoom(r: Room) {
         val old = room
         room = r
+        // Платна тема діє, поки в кімнаті її власник. Якщо кімнату передали тому, у кого тем немає, — назад на «Справу».
+        if (r.host == myId && Look.of(r.settings.theme).paid && !ownsThemes) {
+            val s = r.settings.copy(theme = Look.CASE.key)
+            act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
+        }
         if (old == null) return
         val a = old.game
         val b = r.game
@@ -341,8 +346,26 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     val isHost get() = room?.host == myId
     val isNarrator get() = room?.let { it.settings.human && it.narrator == myId } ?: false
 
-    /** Платні теми куплено (Android) — інакше власник кімнати може обрати лише безкоштовні. */
-    val ownsThemes get() = pf.store?.state?.value?.owned == true
+    /** Теми відкрито промокодом за донат (Mac і веб). */
+    var codeOwned by mutableStateOf(pf.load(CODE_KEY) != null)
+        private set
+    /** Показати вікно з умовою й полем для промокоду (Mac і веб). */
+    var showThemesOffer by mutableStateOf(false)
+
+    /** Платні теми куплено (Android) або відкрито промокодом (Mac і веб) — інакше лише безкоштовні. */
+    val ownsThemes get() = pf.store?.state?.value?.owned == true || codeOwned
+
+    /** Активувати промокод за донат. Повертає null — успіх, інакше — текст помилки. */
+    suspend fun redeemCode(raw: String): String? {
+        val c = raw.uppercase().filter { it.isLetterOrDigit() }
+        if (c.length != PROMO_LEN) return "Код має складатися з $PROMO_LEN літер і цифр."
+        return runCatching { repo().redeem(c, myId) }.getOrElse { "Не вдалося перевірити код. Перевір інтернет." }
+            ?: run {
+                pf.save(CODE_KEY, c); codeOwned = true; showThemesOffer = false
+                toast = "Нуарні теми відкрито. Дякую за підтримку!"
+                null
+            }
+    }
 
     fun setSettings(s: Settings) {
         if (!isHost || room?.game?.inGame == true) return
@@ -354,8 +377,8 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     /** Натиснули на платну тему без покупки. */
     fun lockedTheme() {
         val st = pf.store
+        if (st == null) { showThemesOffer = true; return }
         toast = when {
-            st == null -> "Платні теми можна купити в Android-версії з Google Play. У чужих кімнатах ти їх бачиш і так."
             !st.state.value.ready -> "Google Play ще підключається. Спробуй за кілька секунд."
             else -> st.buy()
         }
@@ -466,3 +489,6 @@ fun Room.writable(viewer: String, ch: String): String? {
         }
     }
 }
+
+private const val CODE_KEY = "themes_code"
+const val PROMO_LEN = 10

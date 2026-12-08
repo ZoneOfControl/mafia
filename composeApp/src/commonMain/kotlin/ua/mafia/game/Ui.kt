@@ -46,6 +46,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -117,6 +119,57 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
         )
     }
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
+    if (vm.showThemesOffer) ThemesOfferDialog(vm)
+}
+
+/** Mac і веб: умова для нуарних тем і поле для промокоду за донат. */
+@Composable
+private fun ThemesOfferDialog(vm: GameViewModel) {
+    var code by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun tg(text: String) = vm.pf.openUrl("$AUTHOR_TG?text=" + text.encodeUrl())
+    AlertDialog(
+        onDismissRequest = { vm.showThemesOffer = false },
+        title = { Text("Нуарні теми") },
+        text = {
+            Column {
+                Text("Кіно, Чикаго 1930 і Неонуар — подяка за донат від 100 грн на розвиток гри.")
+                Spacer(Modifier.height(8.dp))
+                Text("1. Задонать від 100 грн.\n2. Напиши мені в Telegram — надішлю особистий промокод.\n3. Введи його нижче.",
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(8.dp))
+                Text("Код одноразовий і відкриває теми на цьому пристрої. Тему для кімнати обирає її власник — гравці бачать її, поки він у кімнаті.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (DONATE_URL.isNotBlank()) OutlinedButton({ vm.pf.openUrl(DONATE_URL) }) { Text("Задонатити") }
+                    OutlinedButton({ tg("Привіт! Задонатив на Мафію, хочу промокод на нуарні теми 🎭") }) { Text("Написати") }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(code, { code = it.uppercase().take(16); err = null }, Modifier.fillMaxWidth(),
+                    label = { Text("Промокод") }, singleLine = true, isError = err != null,
+                    supportingText = err?.let { e -> { Text(e) } })
+            }
+        },
+        confirmButton = {
+            Button({
+                busy = true
+                scope.launch { err = vm.redeemCode(code); busy = false }
+            }, enabled = !busy && code.isNotBlank()) { Text(if (busy) "Перевіряю…" else "Активувати") }
+        },
+        dismissButton = { TextButton({ vm.showThemesOffer = false }) { Text("Закрити") } },
+    )
+}
+
+/** Кодування тексту для параметра посилання (UTF-8, як encodeURIComponent). */
+private fun String.encodeUrl(): String = buildString {
+    for (b in this@encodeUrl.encodeToByteArray()) {
+        val c = b.toInt() and 0xff
+        if (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || c.toChar() in "-_.~") append(c.toChar())
+        else { append('%'); append("0123456789ABCDEF"[c shr 4]); append("0123456789ABCDEF"[c and 15]) }
+    }
 }
 
 /** Змінити, якщо правила суттєво зміняться — тоді всі погодяться з ними ще раз. */

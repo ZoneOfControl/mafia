@@ -200,8 +200,11 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
                     Text("Разова покупка в Google Play. Є промокод? Його можна ввести у вікні оплати.",
                         style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 } else {
-                    Text("Кіно, Чикаго і Неонуар відкриваються покупкою в Android-версії з Google Play. У чужих кімнатах ти бачиш їх і так.",
-                        style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                    Button({ vm.showThemesOffer = true }, Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Відкрити 3 нуарні теми")
+                    }
                 }
             }
         }

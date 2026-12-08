@@ -42,6 +42,22 @@ class Repo(rawBase: String) {
         check(http.put(url("rooms/$code")) { contentType(ContentType.Application.Json); setBody(body) })
     }
 
+    /**
+     * Активувати промокод за донат (Mac і веб). Коди лежать у promo/<КОД>, правила Firebase дозволяють
+     * лише один раз записати promo/<КОД>/used. Повертає null — успіх, інакше — текст помилки для гравця.
+     */
+    suspend fun redeem(code: String, deviceId: String): String? {
+        val body = check(http.get(url("promo/$code"))).trim()
+        if (body.isEmpty() || body == "null") return "Такого коду немає. Перевір, чи правильно ти його ввів."
+        val used = runCatching { json.parseToJsonElement(body).let { (it as? JsonObject)?.get("used")?.toString()?.trim('"') } }.getOrNull()
+        if (used != null && used != deviceId) return "Цей код уже використано."
+        if (used == null) {
+            val r = http.put(url("promo/$code/used")) { contentType(ContentType.Application.Json); setBody("\"$deviceId\"") }
+            if (!r.status.isSuccess()) return "Цей код уже використано."
+        }
+        return null
+    }
+
     suspend fun deleteRoom(code: String) {
         check(http.delete(url("rooms/$code")))
     }

@@ -44,6 +44,10 @@ data class UpdateInfo(val versionCode: Int, val versionName: String, val url: St
 
 const val REPO_URL = "https://github.com/ZoneOfControl/mafia"
 const val WEB_URL = "https://zoneofcontrol.github.io/mafia/"
+/** Особисті повідомлення автора в Telegram (запрошення в бета-тест, промокоди за донат). */
+const val AUTHOR_TG = "https://t.me/bletchtopridumat"
+/** Банка для донатів за нуарні теми (Mac і веб). Порожньо — кнопки «Задонатити» немає. */
+const val DONATE_URL = ""
 const val PRIVACY_URL = "https://zoneofcontrol.github.io/mafia/privacy.html"
 
 /** Рушій HTTP для платформи (явно, без пошуку через ServiceLoader — щоб R8 нічого не зламав). */
