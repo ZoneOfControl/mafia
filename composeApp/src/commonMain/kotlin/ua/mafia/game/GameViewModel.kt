@@ -14,7 +14,8 @@ import kotlin.random.Random
 
 /** Стан застосунку і всі дії гравця. Спільний для Android, Mac і вебу. */
 class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
-    val myId: String = pf.load("id") ?: randomId().also { pf.save("id", it) }
+    var myId: String = pf.load("id") ?: randomId().also { pf.save("id", it) }
+        private set
 
     var name by mutableStateOf(pf.load("name") ?: "")
         private set
@@ -214,6 +215,52 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         if (room?.host != myId) return
         exit()
         scope.launch { runCatching { repo().deleteRoom(c) } }
+    }
+
+    // ---------- Видалення моїх даних ----------
+
+    /** Показати вікно підтвердження «Видалити мої дані». */
+    var confirmDelete by mutableStateOf(false)
+
+    /**
+     * Видалити все, що застосунок зберігає про гравця:
+     * на сервері — себе з поточної (або останньої) кімнати разом з усіма своїми повідомленнями чату
+     * (якщо в кімнаті нікого більше немає — усю кімнату); на пристрої — ім'я, ідентифікатор,
+     * останню кімнату, згоду з правилами, приховані чати й налаштування звуку.
+     * Відкриті теми (покупка чи промокод) лишаються, щоб не втратити оплачене.
+     */
+    fun deleteMyData() {
+        confirmDelete = false
+        if (busy) return
+        val c = code ?: pf.load("room")
+        val id = myId
+        exit()
+        launchBusy {
+            if (c != null) {
+                val r = repo().getRoom(c)
+                if (r != null) {
+                    val others = r.players.keys - id
+                    if (others.isEmpty()) repo().deleteRoom(c)
+                    else {
+                        val p = mutableMapOf<String, JsonElement?>("players/$id" to null)
+                        r.chat.filterValues { it.from == id }.keys.forEach { p["chat/$it"] = null }
+                        if (r.host == id) p["host"] = JsonPrimitive(others.minBy { r.players[it]!!.joined })
+                        if (r.game.inGame && r.game.alive(id)) p["game"] = enc(Game.serializer(), Logic.left(r, id))
+                        val t = now()
+                        p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = "Гравець вийшов і видалив свої дані.", t = t, ch = Channel.SYS))
+                        repo().patch(c, p)
+                    }
+                }
+            }
+            for (k in listOf("name", "room", "terms", "muted", "sound")) pf.save(k, null)
+            myId = randomId().also { pf.save("id", it) }
+            name = ""
+            soundOn = true
+            termsOk = false
+            muted = emptySet()
+            joinCode = ""
+            toast = "Твої дані видалено з сервера й пристрою."
+        }
     }
 
     fun share() {

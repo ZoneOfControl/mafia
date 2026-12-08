@@ -81,6 +81,7 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
                 DropdownMenuItem({ Text("Вийти з кімнати") }, { menu = false; vm.leave() },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) })
                 if (vm.isHost) DropdownMenuItem({ Text("Закрити кімнату для всіх", color = Palette.red) }, { menu = false; vm.closeRoom() })
+                DropdownMenuItem({ Text("Видалити мої дані", color = Palette.red) }, { menu = false; vm.confirmDelete = true })
             }
         }
     }
