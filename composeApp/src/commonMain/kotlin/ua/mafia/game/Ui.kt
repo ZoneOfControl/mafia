@@ -120,6 +120,24 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
     }
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
     if (vm.showThemesOffer) ThemesOfferDialog(vm)
+    if (vm.confirmDelete) DeleteDataDialog(vm)
+}
+
+@Composable
+private fun DeleteDataDialog(vm: GameViewModel) {
+    AlertDialog(
+        onDismissRequest = { vm.confirmDelete = false },
+        title = { Text("Видалити мої дані?") },
+        text = {
+            Text(
+                "Тебе буде прибрано з кімнати, а всі твої повідомлення в її чаті — видалено з сервера. " +
+                    "На цьому пристрої зітруться ім'я, ідентифікатор гравця й налаштування. " +
+                    "Відкриті теми залишаться. Скасувати це неможливо."
+            )
+        },
+        confirmButton = { TextButton(vm::deleteMyData) { Text("Видалити", color = Palette.red) } },
+        dismissButton = { TextButton({ vm.confirmDelete = false }) { Text("Скасувати") } },
+    )
 }
 
 /** Mac і веб: умова для нуарних тем і поле для промокоду за донат. */
@@ -289,6 +307,7 @@ private fun MenuScreen(vm: GameViewModel) {
             }
             RulesButton()
             TextButton({ vm.pf.openUrl(PRIVACY_URL) }) { Text("Конфіденційність", color = Palette.muted) }
+            TextButton({ vm.confirmDelete = true }, enabled = !vm.busy) { Text("Видалити мої дані", color = Palette.muted) }
         }
     }
 }
