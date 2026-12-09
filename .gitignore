@@ -7,3 +7,5 @@ local.properties
 .idea/
 .DS_Store
 kotlin-js-store/
+# Firebase: файл підставляє GitHub Actions із секрету GOOGLE_SERVICES_JSON
+composeApp/google-services.json

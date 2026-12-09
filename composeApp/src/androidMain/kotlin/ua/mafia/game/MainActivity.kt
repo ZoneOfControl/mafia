@@ -1,5 +1,7 @@
 package ua.mafia.game
 
+import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -54,6 +56,26 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun load(key: String): String? = prefs.getString(key, null)
     override fun save(key: String, value: String?) {
         prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
+    }
+
+    /** Firebase Analytics — лише якщо збірку зроблено з google-services.json. */
+    private val analytics: FirebaseAnalytics? by lazy {
+        if (!BuildInfo.FIREBASE) return@lazy null
+        runCatching { if (FirebaseApp.getApps(app).isEmpty()) null else FirebaseAnalytics.getInstance(app) }.getOrNull()
+    }
+
+    override fun track(event: String, params: Map<String, Any>) {
+        val a = analytics ?: return
+        val b = Bundle()
+        params.forEach { (k, v) ->
+            when (v) {
+                is Int -> b.putLong(k, v.toLong())
+                is Long -> b.putLong(k, v)
+                is Boolean -> b.putLong(k, if (v) 1L else 0L)
+                else -> b.putString(k, v.toString().take(100))
+            }
+        }
+        runCatching { a.logEvent(event, b) }
     }
 
     override fun share(text: String): String? {
