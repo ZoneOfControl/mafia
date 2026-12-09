@@ -51,6 +51,17 @@ jobs:
           if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Немає секрету MAFIA_KEYSTORE_BASE64"; exit 1; fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/mafia.jks"
 
+      - name: Підставити google-services.json (Crashlytics і Analytics)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::Немає секрету GOOGLE_SERVICES_JSON — Android збереться без Crashlytics і Analytics"
+          else
+            printf '%s' "$GOOGLE_SERVICES_JSON" > composeApp/google-services.json
+            jq -e . composeApp/google-services.json >/dev/null || { echo "::error::GOOGLE_SERVICES_JSON — не JSON. Встав увесь вміст файлу google-services.json"; exit 1; }
+          fi
+
       - name: Тести й збірка APK
         env:
           MAFIA_KEYSTORE_FILE: ${{ runner.temp }}/mafia.jks
@@ -91,7 +102,7 @@ jobs:
 
       - name: Опублікувати version.json
         run: |
-          rm -f "$RUNNER_TEMP/mafia.jks"
+          rm -f "$RUNNER_TEMP/mafia.jks" composeApp/google-services.json
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
           git add update/

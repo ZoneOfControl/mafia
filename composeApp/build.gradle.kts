@@ -21,9 +21,18 @@ val defaultServer = (project.findProperty("mafiaServer") as String?)?.trim() ?: 
 // застосунки з Play мають оновлюватися лише через сам Play.
 val playBuild = (project.findProperty("play") as String?) == "true"
 
+// Crashlytics і Analytics працюють лише в Android і лише коли поруч лежить google-services.json
+// (у GitHub Actions його створює крок збірки із секрету GOOGLE_SERVICES_JSON).
+// Без файлу гра збирається й працює як раніше, просто без статистики.
+val firebaseConfigured = file("google-services.json").exists()
+if (firebaseConfigured) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+}
+
 val genBuildInfo by tasks.registering {
     val out = layout.buildDirectory.dir("buildinfo")
-    inputs.property("v", "$appVersionCode/$appVersionName/$defaultServer/$playBuild")
+    inputs.property("v", "$appVersionCode/$appVersionName/$defaultServer/$playBuild/$firebaseConfigured")
     outputs.dir(out)
     doLast {
         val f = out.get().file("ua/mafia/game/BuildInfo.kt").asFile
@@ -33,7 +42,8 @@ val genBuildInfo by tasks.registering {
                 "    const val VERSION_CODE = $appVersionCode\n" +
                 "    const val VERSION_NAME = \"$appVersionName\"\n" +
                 "    const val DEFAULT_SERVER = \"$defaultServer\"\n" +
-                "    const val PLAY = $playBuild\n}\n"
+                "    const val PLAY = $playBuild\n" +
+                "    const val FIREBASE = $firebaseConfigured\n}\n"
         )
     }
 }
@@ -76,6 +86,9 @@ kotlin {
             implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
             implementation("io.ktor:ktor-client-okhttp:3.3.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+            implementation(project.dependencies.platform("com.google.firebase:firebase-bom:33.16.0"))
+            implementation("com.google.firebase:firebase-analytics")
+            implementation("com.google.firebase:firebase-crashlytics")
         }
         val desktopMain by getting {
             dependencies {

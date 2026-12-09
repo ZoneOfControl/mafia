@@ -148,6 +148,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
                 settings = Settings(narratorId = myId, theme = Look.random(ownsThemes).key),
                 chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
             ))
+            pf.track("room_create")
             enter(c)
         }
     }
@@ -171,6 +172,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             } else if (rm.players[myId]?.name != name.trim()) {
                 r.patch(c, mapOf("players/$myId/name" to JsonPrimitive(name.trim())))
             }
+            pf.track("room_join", mapOf("rejoin" to (myId in rm.players), "players" to rm.players.size))
             enter(c)
         }
     }
@@ -196,6 +198,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         val r = room
         exit()
         if (r == null) return
+        pf.track("room_leave", mapOf("stage" to if (r.game.inGame) "game" else "lobby", "players" to r.players.size))
         scope.launch {
             runCatching {
                 val others = r.players.keys - myId
@@ -310,7 +313,10 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             State.DAY -> sound(if (b.dead.size > a.dead.size) Sound.DEATH else Sound.DAY)
             State.VOTE, State.REVOTE -> sound(Sound.VOTE)
             State.DEFENSE -> sound(Sound.TURN)
-            State.OVER -> sound(Sound.WIN)
+            State.OVER -> {
+                sound(Sound.WIN)
+                pf.track("game_finish", mapOf("players" to r.players.size, "winner" to b.winner))
+            }
         } else if (b.dead.size > a.dead.size) sound(Sound.DEATH)
     }
 
@@ -450,6 +456,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             repo().patch(c, mapOf("settings" to enc(Settings.serializer(), s), "chat" to null))
             room = r.copy(settings = s, chat = emptyMap())
             writeGame(c, g)
+            pf.track("game_start", mapOf("players" to r.players.size, "narrator" to if (s.human) "human" else "bot"))
         }
     }
 

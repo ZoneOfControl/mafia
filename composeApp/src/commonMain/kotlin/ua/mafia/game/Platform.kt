@@ -34,6 +34,9 @@ interface Platform {
     /** Код кімнати, з яким відкрили застосунок (посилання-запрошення у вебі). */
     fun startRoom(): String? = null
 
+    /** Подія для аналітики («створив кімнату», «почав партію»…). На Mac, у вебі й без Firebase — нічого. */
+    fun track(event: String, params: Map<String, Any> = emptyMap()) {}
+
     /** Встановити оновлення. Повертає текст для гравця або null. */
     suspend fun install(info: UpdateInfo, progress: (Float) -> Unit): String? = null
 }
