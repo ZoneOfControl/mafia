@@ -11,8 +11,8 @@ plugins {
 }
 
 // Версія — одна на всі платформи. Щоб гравцям прийшло оновлення, збільш обидва числа.
-val appVersionCode = 13
-val appVersionName = "1.7.5"
+val appVersionCode = 14
+val appVersionName = "1.7.6"
 
 // Адресу Firebase "вшиваємо" при збірці: gradle ... -PmafiaServer=https://...
 val defaultServer = (project.findProperty("mafiaServer") as String?)?.trim() ?: ""
@@ -82,6 +82,8 @@ kotlin {
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.10.1")
             implementation("com.android.billingclient:billing-ktx:8.0.0")
+            // Play Billing тягне старий androidx.fragment 1.1.0 — Play Console скаржиться на застарілий SDK
+            implementation("androidx.fragment:fragment:1.9.1")
             implementation("androidx.core:core-ktx:1.16.0")
             implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4")
             implementation("io.ktor:ktor-client-okhttp:3.3.1")
