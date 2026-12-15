@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -288,6 +289,11 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(shop.prices[ROLES_PRODUCT]?.let { "Відкрити розширені ролі — $it" } ?: "Відкрити розширені ролі")
+                    }
+                    if (!vm.ownsThemes && shop.prices[BUNDLE_PRODUCT] != null) {
+                        OutlinedButton({ vm.locked(BUNDLE_PRODUCT) }, Modifier.fillMaxWidth()) {
+                            Text("Комплект «Теми + ролі» — ${shop.prices[BUNDLE_PRODUCT]}")
+                        }
                     }
                     Text("Разова покупка в Google Play. Грати з цими ролями можуть усі в кімнаті, купує лише власник.",
                         style = MaterialTheme.typography.bodySmall, color = Palette.muted)
