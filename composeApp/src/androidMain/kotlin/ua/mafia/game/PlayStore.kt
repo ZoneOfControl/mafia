@@ -17,17 +17,17 @@ import kotlinx.coroutines.flow.StateFlow
 import java.lang.ref.WeakReference
 
 /**
- * Покупка набору платних тем через Google Play Billing.
+ * Покупки через Google Play Billing: нуарні теми й розширені ролі.
  * Промокоди Google теж приходять сюди як звичайні покупки: при поверненні в застосунок [refresh] їх підхоплює.
- * Куплене запам'ятовується локально, щоб теми були відкриті й без зв'язку з Play.
+ * Куплене запам'ятовується локально, щоб усе було відкрите й без зв'язку з Play.
  */
 class PlayStore(private val app: Application, private val prefs: android.content.SharedPreferences) : Store {
-    private val _state = MutableStateFlow(StoreState(owned = prefs.getBoolean(KEY, false)))
+    private val _state = MutableStateFlow(StoreState(owned = PRODUCTS.filter { prefs.getBoolean(key(it), false) }.toSet()))
     override val state: StateFlow<StoreState> = _state
 
     /** Поточна активність — потрібна, щоб показати вікно оплати. */
     var activity: WeakReference<Activity>? = null
-    private var details: ProductDetails? = null
+    private var details: Map<String, ProductDetails> = emptyMap()
 
     private val client: BillingClient = BillingClient.newBuilder(app)
         .setListener { result, purchases -> if (result.responseCode == BillingClient.BillingResponseCode.OK) handle(purchases.orEmpty()) }
@@ -51,14 +51,16 @@ class PlayStore(private val app: Application, private val prefs: android.content
     }
 
     private fun loadProduct() {
-        val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(
-            QueryProductDetailsParams.Product.newBuilder().setProductId(THEMES_PRODUCT).setProductType(BillingClient.ProductType.INAPP).build()
-        )).build()
+        val params = QueryProductDetailsParams.newBuilder().setProductList(PRODUCTS.map {
+            QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.INAPP).build()
+        }).build()
         client.queryProductDetailsAsync(params) { result, found ->
-            val d = found.productDetailsList.firstOrNull()
-            if (result.responseCode == BillingClient.BillingResponseCode.OK && d != null) {
-                details = d
-                _state.value = _state.value.copy(ready = true, price = d.oneTimePurchaseOfferDetails?.formattedPrice)
+            val list = found.productDetailsList
+            if (result.responseCode == BillingClient.BillingResponseCode.OK && list.isNotEmpty()) {
+                details = list.associateBy { it.productId }
+                _state.value = _state.value.copy(ready = true, prices = list.mapNotNull { d ->
+                    d.oneTimePurchaseOfferDetails?.formattedPrice?.let { d.productId to it }
+                }.toMap())
             }
         }
     }
@@ -70,21 +72,21 @@ class PlayStore(private val app: Application, private val prefs: android.content
         }
     }
 
-    /** [full] — це повний список покупок: якщо набору в ньому немає (повернення коштів), теми знову закриваються. */
+    /** [full] — це повний список покупок: якщо товару в ньому немає (повернення коштів), він знову закривається. */
     private fun handle(purchases: List<Purchase>, full: Boolean = false) {
-        val mine = purchases.filter { THEMES_PRODUCT in it.products }
-        val bought = mine.any { it.purchaseState == Purchase.PurchaseState.PURCHASED }
-        mine.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED && !it.isAcknowledged }.forEach { p ->
+        val paid = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+        paid.filter { !it.isAcknowledged }.forEach { p ->
             client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) {}
         }
-        if (bought || full) {
-            prefs.edit().putBoolean(KEY, bought).apply()
-            _state.value = _state.value.copy(owned = bought)
-        }
+        val bought = paid.flatMap { it.products }.filter { it in PRODUCTS }.toSet()
+        val owned = if (full) bought else _state.value.owned + bought
+        if (owned == _state.value.owned) return
+        prefs.edit().apply { PRODUCTS.forEach { putBoolean(key(it), it in owned) } }.apply()
+        _state.value = _state.value.copy(owned = owned)
     }
 
-    override fun buy(): String? {
-        val d = details ?: return "Google Play ще не відповів. Спробуй за кілька секунд."
+    override fun buy(product: String): String? {
+        val d = details[product] ?: return "Google Play ще не відповів. Спробуй за кілька секунд."
         val act = activity?.get() ?: return "Не вдалося відкрити оплату."
         val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(
             BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build()
@@ -92,10 +94,13 @@ class PlayStore(private val app: Application, private val prefs: android.content
         val r = client.launchBillingFlow(act, params)
         return when (r.responseCode) {
             BillingClient.BillingResponseCode.OK, BillingClient.BillingResponseCode.USER_CANCELED -> null
-            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> { refresh(); "Теми вже куплено — відкриваю." }
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> { refresh(); "Уже куплено — відкриваю." }
             else -> "Google Play не зміг відкрити оплату. Перевір, що гру встановлено з Play Маркету."
         }
     }
 
-    private companion object { const val KEY = "themes_owned" }
+    private companion object {
+        /** Ключ у налаштуваннях; для тем лишається старий, щоб не загубити вже куплене. */
+        fun key(product: String) = if (product == THEMES_PRODUCT) "themes_owned" else "owned_$product"
+    }
 }

@@ -1,7 +1,13 @@
 package ua.mafia.game
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Dangerous
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalPolice
 import androidx.compose.material.icons.filled.MedicalServices
@@ -46,6 +52,12 @@ val Role.icon: ImageVector get() = when (this) {
     Role.LOVER -> Icons.Filled.Favorite
     Role.MANIAC -> Icons.Filled.Dangerous
     Role.JOURNALIST -> Icons.Filled.Newspaper
+    Role.LAWYER -> Icons.Filled.Gavel
+    Role.SERGEANT -> Icons.Filled.Badge
+    Role.IMMORTAL -> Icons.Filled.Shield
+    Role.KAMIKAZE -> Icons.Filled.LocalFireDepartment
+    Role.WITNESS -> Icons.Filled.Visibility
+    Role.WEREWOLF -> Icons.Filled.Pets
 }
 
 val Role.color: Color get() = when (team) {

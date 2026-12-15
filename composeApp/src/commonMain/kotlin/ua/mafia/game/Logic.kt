@@ -6,14 +6,21 @@ import kotlin.random.Random
 object Logic {
 
     /** Набір ролей, який пропонується для такої кількості гравців. */
-    fun defaults(n: Int, base: Settings = Settings()): Settings = when {
+    fun defaults(n: Int, settings: Settings = Settings()): Settings {
+        // Авто-набір — лише класичні ролі; розширені власник вмикає сам.
+        val base = settings.copy(lawyer = false, sergeant = false, immortal = false, kamikaze = false, witness = false, werewolf = false)
+        return when {
         n <= 5 -> base.copy(mafia = 1, don = false, sheriff = true, doctor = true, lover = false, maniac = false, journalist = false)
         n <= 7 -> base.copy(mafia = 1, don = true, sheriff = true, doctor = true, lover = false, maniac = false, journalist = false)
         n <= 9 -> base.copy(mafia = 1, don = true, sheriff = true, doctor = true, lover = true, maniac = false, journalist = false)
         n <= 11 -> base.copy(mafia = 2, don = true, sheriff = true, doctor = true, lover = true, maniac = false, journalist = true)
         n <= 14 -> base.copy(mafia = 2, don = true, sheriff = true, doctor = true, lover = true, maniac = true, journalist = true)
         else -> base.copy(mafia = 3, don = true, sheriff = true, doctor = true, lover = true, maniac = true, journalist = true)
+        }
     }
+
+    /** Чи ввімкнено в налаштуваннях хоч одну роль із платного набору. */
+    fun usesPaidRoles(s: Settings) = roleList(s, 0).any { it.paid }
 
     /** Налаштування з урахуванням «авто». */
     fun effective(room: Room): Settings =
@@ -28,6 +35,12 @@ object Logic {
         if (s.lover) list += Role.LOVER
         if (s.maniac) list += Role.MANIAC
         if (s.journalist) list += Role.JOURNALIST
+        if (s.lawyer) list += Role.LAWYER
+        if (s.sergeant) list += Role.SERGEANT
+        if (s.immortal) list += Role.IMMORTAL
+        if (s.kamikaze) list += Role.KAMIKAZE
+        if (s.witness) list += Role.WITNESS
+        if (s.werewolf) list += Role.WEREWOLF
         while (list.size < n) list += Role.CIVILIAN
         return list
     }
@@ -36,12 +49,13 @@ object Logic {
     fun startError(room: Room): String? {
         val n = room.rolePlayers.size
         val s = effective(room)
-        val mafiaTeam = s.mafia.coerceAtLeast(0) + (if (s.don) 1 else 0)
+        val killers = s.mafia.coerceAtLeast(0) + (if (s.don) 1 else 0)
+        val mafiaTeam = killers + (if (s.lawyer) 1 else 0)
         val specials = roleList(s, 0).size
         return when {
             n < MIN_PLAYERS -> "Потрібно щонайменше $MIN_PLAYERS гравці${if (s.human) " (крім ведучого)" else ""}."
             n > MAX_PLAYERS -> "Забагато гравців: максимум $MAX_PLAYERS."
-            mafiaTeam == 0 -> "Потрібна хоча б одна мафія."
+            killers == 0 -> "Потрібна хоча б одна мафія" + (if (s.lawyer) " (Адвокат сам не вбиває)." else ".")
             mafiaTeam * 2 >= n -> "Забагато мафії: її має бути менше половини гравців."
             specials > n -> "Ролей більше, ніж гравців. Вимкни якусь роль."
             else -> null
@@ -89,7 +103,7 @@ object Logic {
 
     /** Хто має щось зробити в поточній фазі. */
     fun actors(g: Game): List<String> = when (g.state) {
-        State.NIGHT -> g.aliveIds.filter { (g.role(it)?.act ?: NightAct.NONE) != NightAct.NONE }
+        State.NIGHT -> g.aliveIds.filter { g.actOf(it) != NightAct.NONE }
         State.DAY, State.VOTE, State.REVOTE -> g.aliveIds
         State.DEFENSE -> g.nominees.keys.filter { g.alive(it) }
         else -> emptyList()
@@ -99,7 +113,7 @@ object Logic {
     fun done(g: Game, id: String): Boolean = when (g.state) {
         State.NIGHT -> g.night[id]?.let { a ->
             a.phase == g.phase && a.target.isNotBlank() &&
-                (g.role(id)?.act !in setOf(NightAct.CHECK_SHERIFF_AND_KILL, NightAct.COMPARE) || a.target2.isNotBlank())
+                (g.actOf(id) !in setOf(NightAct.CHECK_SHERIFF_AND_KILL, NightAct.COMPARE) || a.target2.isNotBlank())
         } ?: false
         State.VOTE, State.REVOTE -> g.votes[id]?.phase == g.phase
         State.DAY, State.DEFENSE -> g.ready[id] == g.phase
@@ -154,7 +168,8 @@ object Logic {
         fun works(id: String) = id != visit
 
         // Мафія: більшість голосів, при нічиїй — вибір Дона, інакше жереб.
-        val mafiaVotes = acts.filter { (id, a) -> g.role(id)?.isMafia == true && works(id) && g.alive(a.target) }
+        val killActs = setOf(NightAct.KILL, NightAct.CHECK_SHERIFF_AND_KILL)
+        val mafiaVotes = acts.filter { (id, a) -> g.actOf(id) in killActs && works(id) && g.alive(a.target) }
         val counts = mafiaVotes.values.groupingBy { it.target }.eachCount()
         val top = counts.values.maxOrNull() ?: 0
         val leaders = counts.filterValues { it == top }.keys.sorted()
@@ -174,11 +189,17 @@ object Logic {
         // Маніяк.
         val maniacKill = byRole(Role.MANIAC)?.takeIf { works(it.key) }?.value?.target?.takeIf { g.alive(it) } ?: ""
 
-        // Перевірки.
-        byRole(Role.SHERIFF)?.let { (id, a) ->
-            if (!works(id)) return@let
+        // Адвокат: його підзахисний цієї ночі для Шерифа «не мафія».
+        val defended = byRole(Role.LAWYER)?.takeIf { works(it.key) }?.value?.target ?: ""
+
+        // Перевірки: Шериф, а після його загибелі — Сержант. Сержант бачить і перевірки Шерифа.
+        val sergeant = g.aliveIds.firstOrNull { g.role(it) == Role.SERGEANT }
+        acts.filter { (id, _) -> g.actOf(id) == NightAct.CHECK_MAFIA }.forEach { (id, a) ->
+            if (!works(id)) return@forEach
             val t = g.role(a.target)
-            note(id, "Ніч $r: ${room.nameOf(a.target)} — " + if (t?.isMafia == true) "МАФІЯ." else "не мафія.")
+            val res = "${room.nameOf(a.target)} — " + if (t?.isMafia == true && a.target != defended) "МАФІЯ." else "не мафія."
+            note(id, "Ніч $r: $res")
+            if (g.role(id) == Role.SHERIFF && sergeant != null) note(sergeant, "Ніч $r: Шериф перевірив гравця: $res")
         }
         byRole(Role.DON)?.let { (id, a) ->
             if (!works(id) || a.target2.isBlank() || a.target2 == SKIP) return@let
@@ -191,15 +212,48 @@ object Logic {
                 if (same) "грають за одну сторону." else "грають за різні сторони.")
         }
 
-        val victims = listOf(mafiaKill, maniacKill).filter { it.isNotEmpty() && it != heal }.distinct().filter { g.alive(it) }
+        // Свідок: до кого ходив гравець, за яким він стежив.
+        byRole(Role.WITNESS)?.let { (id, a) ->
+            if (!works(id) || !g.alive(a.target)) return@let
+            val seen = acts[a.target]?.takeIf { g.actOf(a.target) != NightAct.NONE }
+            val went = listOfNotNull(seen?.target, seen?.target2).filter { it.isNotBlank() && it != SKIP }.distinct()
+            note(id, "Ніч $r: ${room.nameOf(a.target)} — " +
+                if (went.isEmpty()) "нікуди не виходив(ла)." else "ходив(ла) до ${went.joinToString(" і ") { room.nameOf(it) }}.")
+        }
+
+        // Камікадзе: один вибух за гру. Злочинця (мафію чи Маніяка) забирає з собою, інакше гине сам.
+        val kamikaze = byRole(Role.KAMIKAZE)?.takeIf { (id, a) -> g.actOf(id) == NightAct.BLAST && works(id) && a.target != SKIP && g.alive(a.target) }
+        val blast = kamikaze?.let { (id, a) ->
+            if (g.role(a.target)?.isMafia == true || g.role(a.target) == Role.MANIAC) listOf(id, a.target) else listOf(id)
+        }.orEmpty()
+
+        // Безсмертного вночі не вбити; Перевертень від пострілу мафії переходить до неї.
+        val roles = g.roles.toMutableMap()
+        fun survives(id: String, byMafia: Boolean): Boolean = when {
+            id.isEmpty() || id == heal -> true
+            g.role(id) == Role.IMMORTAL -> { note(id, "Ніч $r: на тебе напали, але ти безсмертний — і вижив(ла)."); true }
+            byMafia && g.role(id) == Role.WEREWOLF -> {
+                roles[id] = Role.MAFIA.name
+                note(id, "Ніч $r: мафія прийшла по тебе, але ти Перевертень. Тепер ти — мафія: пиши своїм у таємний чат.")
+                g.aliveIds.filter { g.role(it)?.isMafia == true }.forEach { m ->
+                    note(m, "Ніч $r: ${room.nameOf(id)} виявився(лась) Перевертнем і тепер грає за мафію.")
+                }
+                true
+            }
+            else -> false
+        }
+        val shot = listOfNotNull(mafiaKill.takeUnless { survives(it, byMafia = true) }, maniacKill.takeUnless { survives(it, byMafia = false) })
+        val victims = (shot + blast).filter { it.isNotEmpty() }.distinct().filter { g.alive(it) }
         val dead = g.dead + victims.associateWith { r }
         val news = if (victims.isEmpty()) "Ранок. Цієї ночі ніхто не загинув."
         else "Ранок. Цієї ночі " + (if (victims.size == 1) "загинув(ла) " else "загинули ") +
             victims.joinToString { who(room, it) } + "."
 
         return g.copy(
+            roles = roles,
             dead = dead,
             notes = notes,
+            blastUsed = g.blastUsed || kamikaze != null,
             lastHeal = heal,
             selfHealUsed = g.selfHealUsed || selfHeal,
             lastVisit = visit,
@@ -216,14 +270,15 @@ object Logic {
 
     /** Кого можна обрати вночі (для перевірки інтерфейсом і тестів). */
     fun nightTargets(g: Game, id: String): List<String> {
-        val role = g.role(id) ?: return emptyList()
+        if (g.role(id) == null) return emptyList()
         val alive = g.aliveIds
-        return when (role.act) {
+        return when (g.actOf(id)) {
             NightAct.NONE -> emptyList()
             NightAct.KILL, NightAct.CHECK_SHERIFF_AND_KILL -> alive.filter { g.role(it)?.isMafia != true }
             NightAct.HEAL -> alive.filter { it != g.lastHeal && !(it == id && g.selfHealUsed) }
             NightAct.VISIT -> alive.filter { it != id && it != g.lastVisit }
-            NightAct.CHECK_MAFIA, NightAct.COMPARE, NightAct.KILL_SOLO -> alive.filter { it != id }
+            NightAct.DEFEND -> alive.filter { g.role(it)?.isMafia == true }
+            NightAct.CHECK_MAFIA, NightAct.COMPARE, NightAct.KILL_SOLO, NightAct.BLAST, NightAct.WATCH -> alive.filter { it != id }
         }
     }
 
