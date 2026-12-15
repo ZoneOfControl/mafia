@@ -168,7 +168,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
             Spacer(Modifier.height(8.dp))
             val cur = Look.of(s.theme)
             val shop = vm.pf.store?.state?.collectAsState()?.value
-            val owned = shop?.owned == true
+            val owned = vm.ownsThemes || shop?.owns(THEMES_PRODUCT) == true
             Look.entries.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { l ->
@@ -196,12 +196,12 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
                     Button({ vm.lockedTheme() }, Modifier.fillMaxWidth(), enabled = shop.ready) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(shop.price?.let { "Відкрити 3 нуарні теми — $it" } ?: "Відкрити 3 нуарні теми")
+                        Text(shop.prices[THEMES_PRODUCT]?.let { "Відкрити 3 нуарні теми — $it" } ?: "Відкрити 3 нуарні теми")
                     }
                     Text("Разова покупка в Google Play. Є промокод? Його можна ввести у вікні оплати.",
                         style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 } else {
-                    Button({ vm.showThemesOffer = true }, Modifier.fillMaxWidth()) {
+                    Button({ vm.offer = THEMES_PRODUCT }, Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Відкрити 3 нуарні теми")
@@ -259,6 +259,46 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
             val n = r.rolePlayers.size
             val civ = (n - Logic.roleList(eff, 0).size).coerceAtLeast(0)
             RoleRow(Role.CIVILIAN) { Text("$civ", fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 18.dp)) }
+        }
+
+        SectionCard {
+            val shop = vm.pf.store?.state?.collectAsState()?.value
+            val owned = vm.ownsRoles || shop?.owns(ROLES_PRODUCT) == true
+            Text("Розширені ролі", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                if (owned) "Нові ролі для досвідчених компаній. Натисни на роль, щоб прочитати правила."
+                else "Платний набір із 6 ролей. Натисни на роль, щоб прочитати правила.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.muted,
+            )
+            fun edit(f: (Settings) -> Settings) = vm.setSettings(f(eff).copy(auto = false))
+            @Composable fun Paid(role: Role, on: Boolean, set: (Settings, Boolean) -> Settings) = RoleRow(role) {
+                if (owned) Switch(on, { v -> edit { set(it, v) } }, enabled = host)
+                else IconButton({ vm.locked(ROLES_PRODUCT) }, enabled = host) { Icon(Icons.Filled.Lock, "Платна роль", tint = Palette.muted) }
+            }
+            Paid(Role.LAWYER, eff.lawyer) { s0, v -> s0.copy(lawyer = v) }
+            Paid(Role.SERGEANT, eff.sergeant) { s0, v -> s0.copy(sergeant = v) }
+            Paid(Role.IMMORTAL, eff.immortal) { s0, v -> s0.copy(immortal = v) }
+            Paid(Role.KAMIKAZE, eff.kamikaze) { s0, v -> s0.copy(kamikaze = v) }
+            Paid(Role.WITNESS, eff.witness) { s0, v -> s0.copy(witness = v) }
+            Paid(Role.WEREWOLF, eff.werewolf) { s0, v -> s0.copy(werewolf = v) }
+            if (host && !owned) {
+                Spacer(Modifier.height(4.dp))
+                if (shop != null) {
+                    Button({ vm.locked(ROLES_PRODUCT) }, Modifier.fillMaxWidth(), enabled = shop.ready) {
+                        Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(shop.prices[ROLES_PRODUCT]?.let { "Відкрити розширені ролі — $it" } ?: "Відкрити розширені ролі")
+                    }
+                    Text("Разова покупка в Google Play. Грати з цими ролями можуть усі в кімнаті, купує лише власник.",
+                        style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                } else {
+                    Button({ vm.offer = ROLES_PRODUCT }, Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Відкрити розширені ролі")
+                    }
+                }
+            }
         }
 
         SectionCard {
