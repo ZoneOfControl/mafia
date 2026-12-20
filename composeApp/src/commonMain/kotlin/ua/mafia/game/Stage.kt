@@ -107,7 +107,7 @@ fun LookBackground(look: Look, night: Boolean, content: @Composable () -> Unit) 
         Crossfade(night, animationSpec = tween(900)) { n ->
             Box(Modifier.fillMaxSize()) {
                 when (look) {
-                    Look.CASE -> FullImage(if (n) Res.drawable.bg_case_night else Res.drawable.bg_case_day, wide)
+                    Look.CASE -> FullImage(if (n || LookState.dark) Res.drawable.bg_case_night else Res.drawable.bg_case_day, wide)
                     Look.CINEMA -> FullImage(if (n) Res.drawable.bg_cinema_night else Res.drawable.bg_cinema_day, wide)
                     Look.NEON -> {
                         FullImage(if (n) Res.drawable.bg_neon_night else Res.drawable.bg_neon_day, wide)
@@ -172,10 +172,10 @@ fun RoomFrame(header: @Composable () -> Unit, body: @Composable () -> Unit) {
         when (look) {
             Look.CASE -> {
                 val pad = Modifier.padding(start = side(14f), end = side(14f), top = inset(92f), bottom = if (g.wide) 16.dp else 14.dp)
-                Box(pad.fillMaxSize().shadow(10.dp, RoundedCornerShape(2.dp)).paper(night))
+                Box(pad.fillMaxSize().shadow(10.dp, RoundedCornerShape(2.dp)).paper(night, LookState.dark))
                 // Олівці й лупа (вночі — чашка, олівець і лампа) лежать по кутах аркуша.
                 // Невеликі й частково за краєм екрана, щоб не залазити на текст і не займати смугу знизу.
-                if (!g.wide) RootAligned(frameLeft, frameTop) { CaseProps(night) }
+                if (!g.wide) RootAligned(frameLeft, frameTop) { CaseProps(night || LookState.dark) }
                 Column(pad.fillMaxSize().padding(start = 30.dp, end = 4.dp, top = 6.dp)) {
                     header()
                     Box(Modifier.weight(1f).padding(bottom = if (g.wide) 0.dp else 40.dp * g.s)) { body() }
@@ -237,10 +237,12 @@ private fun RootAligned(left: Float, top: Float, content: @Composable () -> Unit
 // ---------- Справа: аркуш паперу ----------
 
 @Composable
-private fun Modifier.paper(night: Boolean): Modifier {
+private fun Modifier.paper(night: Boolean, dark: Boolean): Modifier {
     val tile = imageResource(Res.drawable.paper_tile)
     val brush = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
     return this.background(brush).drawBehind {
+        // Темна тема: аркуш у тіні, світлий текст. Фактура паперу ледь проступає.
+        if (dark) drawRect(Color(0xFF15110C).a(.86f))
         // поля, дірки від дироколу, старіння країв
         drawLine(Color(0xFFB8442F).a(.35f), Offset(24.dp.toPx(), 0f), Offset(24.dp.toPx(), size.height), 1.dp.toPx())
         listOf(.22f, .5f, .78f).forEach { drawCircle(Color(0xFF2A180C), 5.dp.toPx(), Offset(11.dp.toPx(), size.height * it)) }
@@ -459,7 +461,7 @@ fun ThemedTimer(text: String, urgent: Boolean, soft: Boolean) {
     val col = if (urgent) c.red else if (soft) c.muted else c.accent
     when (look) {
         Look.CASE -> Row(
-            Modifier.padding(end = 8.dp).rotate(3f).shadow(3.dp).background(Color(0xFFEFE6CF)).padding(horizontal = 10.dp, vertical = 6.dp),
+            Modifier.padding(end = 8.dp).rotate(3f).shadow(3.dp).background(if (LookState.dark) c.surface2 else Color(0xFFEFE6CF)).padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Timer, null, Modifier.size(16.dp), tint = c.accent)

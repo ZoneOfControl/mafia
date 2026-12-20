@@ -17,7 +17,7 @@ class LookColors(
 )
 
 /** Оформлення кімнати: обирає власник. «Справа» безкоштовна, решта — набір у Google Play ([THEMES_PRODUCT]). */
-enum class Look(val key: String, val title: String, val lightPanel: Boolean, val colors: LookColors, val paid: Boolean = true) {
+enum class Look(val key: String, val title: String, private val baseLight: Boolean, private val baseColors: LookColors, val paid: Boolean = true) {
     CASE("case", "Справа №", true, LookColors(
         text = Color(0xFF1F1B16), muted = Color(0xFF5C5240), accent = Color(0xFFA3201C), onAccent = Color.White,
         red = Color(0xFF9A1B15), blue = Color(0xFF1F4B8A), purple = Color(0xFF5B2A86), green = Color(0xFF2E6B3A), civ = Color(0xFF3B342A),
@@ -39,6 +39,12 @@ enum class Look(val key: String, val title: String, val lightPanel: Boolean, val
         surface = Color(0xFF120C1C), surface2 = Color(0xFF1E1530),
     ));
 
+    /** Безкоштовна «Справа» має темний варіант (перемикач у налаштуваннях гравця); нуарні теми й так темні. */
+    val darkable: Boolean get() = this == CASE
+    private val darkNow: Boolean get() = darkable && LookState.dark
+    val lightPanel: Boolean get() = baseLight && !darkNow
+    val colors: LookColors get() = if (darkNow) CASE_DARK else baseColors
+
     companion object {
         /** Тема кімнати: збережена власником, інакше — безкоштовна «Справа». */
         @Suppress("UNUSED_PARAMETER")
@@ -48,10 +54,25 @@ enum class Look(val key: String, val title: String, val lightPanel: Boolean, val
     }
 }
 
+/** «Справа №» у темному варіанті: той самий аркуш справи, але під настільною лампою. Контраст тексту — не менше 4.5:1. */
+private val CASE_DARK = LookColors(
+    text = Color(0xFFEDE4CF), muted = Color(0xFFB8AC93), accent = Color(0xFFFF8A7E), onAccent = Color(0xFF1A0B09),
+    red = Color(0xFFFF8A7E), blue = Color(0xFF9DBEF5), purple = Color(0xFFCFA8FF), green = Color(0xFF94D9A2), civ = Color(0xFFD9CEB4),
+    surface = Color(0xFF1D1914), surface2 = Color(0xFF2A241C),
+)
+
+/** Світле чи темне оформлення безкоштовної теми — особисте налаштування гравця. */
+enum class Brightness(val key: String, val title: String) {
+    LIGHT("light", "Світла"), DARK("dark", "Темна"), SYSTEM("system", "Як у системі");
+    companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: LIGHT }
+}
+
 /** Поточна тема. Звичайні змінні: MafiaApp оновлює їх на початку кожної композиції. */
 object LookState {
     var look: Look = Look.CASE
     var night: Boolean = false
+    /** Темний варіант безкоштовної теми увімкнено. */
+    var dark: Boolean = false
 }
 
 class LookFonts(val display: FontFamily, val body: FontFamily, val label: FontFamily, val hand: FontFamily)
