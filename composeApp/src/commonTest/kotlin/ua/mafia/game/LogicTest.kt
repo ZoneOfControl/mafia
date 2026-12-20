@@ -167,4 +167,83 @@ class LogicTest {
         // Firebase прибирає порожні поля — має читатись і так
         assertEquals(Room(), json.decodeFromString(Room.serializer(), "{}"))
     }
+
+    // ---------- Розширені ролі ----------
+
+    @Test fun autoNeverUsesPaidRoles() {
+        val s = Settings(lawyer = true, sergeant = true, immortal = true, kamikaze = true, witness = true, werewolf = true)
+        for (n in MIN_PLAYERS..MAX_PLAYERS) assertTrue(Logic.roleList(Logic.effective(room(n, s)), n).none { it.paid }, "n=$n")
+        assertTrue(Logic.usesPaidRoles(s.copy(auto = false)))
+    }
+
+    @Test fun lawyerAloneIsNotEnoughMafia() {
+        assertNotNull(Logic.startError(room(6, Settings(auto = false, mafia = 0, lawyer = true))))
+        assertNull(Logic.startError(room(6, Settings(auto = false, mafia = 1, lawyer = true))))
+    }
+
+    @Test fun lawyerHidesMafiaFromSheriffAndDoesNotVoteToKill() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.LAWYER, "p3" to Role.SHERIFF, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN, "p7" to Role.CIVILIAN)
+        assertEquals(setOf("p1", "p2"), Logic.nightTargets(r.game, "p2").toSet())
+        r = r.act("p1", "p4").act("p2", "p1").act("p3", "p1").next()
+        assertEquals(setOf("p4"), r.game.dead.keys)
+        assertTrue(r.game.notes["p3"]!!.values.first().contains("не мафія"))
+    }
+
+    @Test fun sergeantSeesChecksAndTakesOver() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.SHERIFF, "p3" to Role.SERGEANT, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN)
+        assertEquals(NightAct.NONE, r.game.actOf("p3"))
+        r = r.act("p1", "p2").act("p2", "p1").next()
+        assertTrue("p2" in r.game.dead)
+        assertTrue(r.game.notes["p3"]!!.values.first().contains("МАФІЯ"))
+        assertEquals(NightAct.CHECK_MAFIA, r.game.actOf("p3"))
+        assertTrue("p3" in Logic.actors(r.game.copy(state = State.NIGHT)))
+    }
+
+    @Test fun immortalSurvivesNight() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.MANIAC, "p3" to Role.IMMORTAL, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN)
+        r = r.act("p1", "p3").act("p2", "p3").next()
+        assertTrue(r.game.dead.isEmpty())
+        assertTrue(r.game.notes["p3"]!!.isNotEmpty())
+    }
+
+    @Test fun kamikazeTakesMafiaOnce() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.MAFIA, "p3" to Role.KAMIKAZE, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN, "p7" to Role.CIVILIAN)
+        r = r.act("p1", "p4").act("p2", "p4").act("p3", "p1").next()
+        assertEquals(setOf("p1", "p3", "p4"), r.game.dead.keys)
+        assertTrue(r.game.blastUsed)
+    }
+
+    @Test fun kamikazeMissesAndWaits() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.KAMIKAZE, "p3" to Role.CIVILIAN, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN)
+        r = r.act("p2", SKIP).next()
+        assertTrue(r.game.dead.isEmpty())
+        assertTrue(!r.game.blastUsed)
+        r = r.next().next() // голосування без голосів → ніч 2
+        assertEquals(State.NIGHT, r.game.state)
+        r = r.act("p2", "p3").next()
+        assertEquals(setOf("p2"), r.game.dead.keys)
+    }
+
+    @Test fun witnessSeesVisit() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.WITNESS, "p3" to Role.CIVILIAN, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN)
+        r = r.act("p1", "p4").act("p2", "p1").next()
+        assertTrue(r.game.notes["p2"]!!.values.first().contains("Гравець 4"))
+    }
+
+    @Test fun werewolfJoinsMafia() {
+        var r = game("p1" to Role.MAFIA, "p2" to Role.WEREWOLF, "p3" to Role.SHERIFF, "p4" to Role.CIVILIAN,
+            "p5" to Role.CIVILIAN, "p6" to Role.CIVILIAN, "p7" to Role.CIVILIAN)
+        r = r.act("p1", "p2").act("p3", "p2").next()
+        assertTrue(r.game.dead.isEmpty())
+        assertEquals(Role.MAFIA, r.game.role("p2"))
+        // Шериф перевіряв ще до переходу — бачив «не мафія»
+        assertTrue(r.game.notes["p3"]!!.values.first().contains("не мафія"))
+        assertTrue(r.game.notes["p1"]!!.isNotEmpty())
+    }
 }

@@ -353,6 +353,11 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
             val s = r.settings.copy(theme = Look.CASE.key)
             act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
         }
+        // Так само з розширеними ролями: без покупки в нового власника вони вимикаються (лише між партіями).
+        if (r.host == myId && !r.game.inGame && Logic.usesPaidRoles(r.settings) && !ownsRoles) {
+            val s = r.settings.copy(lawyer = false, sergeant = false, immortal = false, kamikaze = false, witness = false, werewolf = false)
+            act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
+        }
         if (old == null) return
         val a = old.game
         val b = r.game
@@ -447,41 +452,57 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     val isHost get() = room?.host == myId
     val isNarrator get() = room?.let { it.settings.human && it.narrator == myId } ?: false
 
-    /** Теми відкрито промокодом за донат (Mac і веб). */
-    var codeOwned by mutableStateOf(pf.load(CODE_KEY) != null)
+    /** Товари, відкриті промокодом за донат (Mac і веб). */
+    var codeOwned by mutableStateOf(PRODUCTS.filter { pf.load(codeKey(it)) != null }.toSet())
         private set
-    /** Показати вікно з умовою й полем для промокоду (Mac і веб). */
-    var showThemesOffer by mutableStateOf(false)
+    /** Показати вікно з умовою й полем для промокоду (Mac і веб): який товар пропонуємо. */
+    var offer by mutableStateOf<String?>(null)
 
-    /** Платні теми куплено (Android) або відкрито промокодом (Mac і веб) — інакше лише безкоштовні. */
-    val ownsThemes get() = pf.store?.state?.value?.owned == true || codeOwned
+    /** Товар куплено (Android) або відкрито промокодом (Mac і веб). */
+    fun owns(product: String) = pf.store?.state?.value?.owns(product) == true || product in codeOwned
+
+    /** Платні теми відкрито — інакше лише безкоштовні. */
+    val ownsThemes get() = owns(THEMES_PRODUCT)
+
+    /** Розширені ролі відкрито. */
+    val ownsRoles get() = owns(ROLES_PRODUCT)
 
     /** Активувати промокод за донат. Повертає null — успіх, інакше — текст помилки. */
     suspend fun redeemCode(raw: String): String? {
         val c = raw.uppercase().filter { it.isLetterOrDigit() }
         if (c.length != PROMO_LEN) return "Код має складатися з $PROMO_LEN літер і цифр."
-        return runCatching { repo().redeem(c, myId) }.getOrElse { "Не вдалося перевірити код. Перевір інтернет." }
-            ?: run {
-                pf.save(CODE_KEY, c); codeOwned = true; showThemesOffer = false
-                toast = "Нуарні теми відкрито. Дякую за підтримку!"
-                null
-            }
+        val res = runCatching { repo().redeem(c, myId) }.getOrElse { return "Не вдалося перевірити код. Перевір інтернет." }
+        res.error?.let { return it }
+        res.products.forEach { pf.save(codeKey(it), c) }
+        codeOwned = codeOwned + res.products
+        offer = null
+        toast = when (res.products) {
+            setOf(ROLES_PRODUCT) -> "Розширені ролі відкрито. Дякую за підтримку!"
+            setOf(THEMES_PRODUCT) -> "Нуарні теми відкрито. Дякую за підтримку!"
+            else -> "Нуарні теми й розширені ролі відкрито. Дякую за підтримку!"
+        }
+        return null
     }
 
     fun setSettings(s: Settings) {
         if (!isHost || room?.game?.inGame == true) return
-        val cur = room?.settings?.theme
-        if (s.theme != cur && Look.of(s.theme).paid && !ownsThemes) return
+        val cur = room?.settings
+        if (s.theme != cur?.theme && Look.of(s.theme).paid && !ownsThemes) return
+        val newPaid = Logic.roleList(s, 0).filter { it.paid } - Logic.roleList(cur ?: Settings(), 0).toSet()
+        if (newPaid.isNotEmpty() && !ownsRoles) { locked(ROLES_PRODUCT); return }
         act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
     }
 
     /** Натиснули на платну тему без покупки. */
-    fun lockedTheme() {
+    fun lockedTheme() = locked(THEMES_PRODUCT)
+
+    /** Натиснули на платний товар без покупки: Google Play на Android, умова з промокодом на Mac і у вебі. */
+    fun locked(product: String) {
         val st = pf.store
-        if (st == null) { showThemesOffer = true; return }
+        if (st == null) { offer = product; return }
         toast = when {
             !st.state.value.ready -> "Google Play ще підключається. Спробуй за кілька секунд."
-            else -> st.buy()
+            else -> st.buy(product)
         }
     }
 
@@ -592,5 +613,6 @@ fun Room.writable(viewer: String, ch: String): String? {
     }
 }
 
-private const val CODE_KEY = "themes_code"
+/** Де зберігається промокод товару; для тем — старий ключ, щоб не загубити вже відкрите. */
+private fun codeKey(product: String) = if (product == THEMES_PRODUCT) "themes_code" else "code_$product"
 const val PROMO_LEN = 10

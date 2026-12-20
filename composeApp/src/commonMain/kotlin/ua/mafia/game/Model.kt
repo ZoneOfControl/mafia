@@ -9,13 +9,15 @@ enum class Team(val title: String) {
 }
 
 /** Дія ролі вночі. */
-enum class NightAct { NONE, KILL, CHECK_MAFIA, CHECK_SHERIFF_AND_KILL, HEAL, VISIT, KILL_SOLO, COMPARE }
+enum class NightAct { NONE, KILL, CHECK_MAFIA, CHECK_SHERIFF_AND_KILL, HEAL, VISIT, KILL_SOLO, COMPARE, DEFEND, BLAST, WATCH }
 
 enum class Role(
     val title: String,
     val team: Team,
     val act: NightAct,
     val about: String,
+    /** Роль із платного набору «Розширені ролі» ([ROLES_PRODUCT]). */
+    val paid: Boolean = false,
 ) {
     CIVILIAN("Мирний", Team.TOWN, NightAct.NONE,
         "Вночі спиш. Удень шукай мафію в чаті й голосуй проти неї."),
@@ -33,6 +35,20 @@ enum class Role(
         "Граєш сам за себе: щоночі вбиваєш кого хочеш. Виграєш, якщо залишишся сам на сам з одним гравцем."),
     JOURNALIST("Журналіст", Team.TOWN, NightAct.COMPARE,
         "Щоночі обираєш двох гравців і дізнаєшся, чи грають вони за одну сторону."),
+
+    // ---------- Розширені ролі (платний набір) ----------
+    LAWYER("Адвокат", Team.MAFIA, NightAct.DEFEND,
+        "Грає за мафію, але не вбиває. Щоночі береш під захист когось із мафії: якщо Шериф перевірить його цієї ночі, побачить «не мафія».", paid = true),
+    SERGEANT("Сержант", Team.TOWN, NightAct.NONE,
+        "Помічник Шерифа: бачиш результати всіх його перевірок. Коли Шериф загине, сам щоночі перевіряєш гравців.", paid = true),
+    IMMORTAL("Безсмертний", Team.TOWN, NightAct.NONE,
+        "Уночі тебе неможливо вбити: ні мафії, ні Маніяку. Вибути можеш лише через голосування вдень.", paid = true),
+    KAMIKAZE("Камікадзе", Team.TOWN, NightAct.BLAST,
+        "Один раз за гру вночі можеш піти на гравця. Якщо він мафія або Маніяк — гинете обоє, якщо ні — гинеш лише ти. Лікар від вибуху не рятує.", paid = true),
+    WITNESS("Свідок", Team.TOWN, NightAct.WATCH,
+        "Щоночі стежиш за одним гравцем і дізнаєшся, до кого він ходив уночі (або що нікуди не виходив).", paid = true),
+    WEREWOLF("Перевертень", Team.TOWN, NightAct.NONE,
+        "Починаєш за мирних. Якщо мафія спробує тебе вбити, ти не гинеш, а переходиш до мафії. Від Маніяка гинеш як усі.", paid = true),
     ;
 
     val isMafia get() = team == Team.MAFIA
@@ -75,6 +91,13 @@ data class Settings(
     val lover: Boolean = false,
     val maniac: Boolean = false,
     val journalist: Boolean = false,
+    // Розширені ролі (платний набір; в авто-режимі вимкнені).
+    val lawyer: Boolean = false,
+    val sergeant: Boolean = false,
+    val immortal: Boolean = false,
+    val kamikaze: Boolean = false,
+    val witness: Boolean = false,
+    val werewolf: Boolean = false,
     /** Показувати роль загиблого. */
     val openRoles: Boolean = true,
     /** Оформлення кімнати (Look.key); порожнє — обирається за кодом кімнати. */
@@ -114,6 +137,8 @@ data class Game(
     val lastHeal: String = "",
     val selfHealUsed: Boolean = false,
     val lastVisit: String = "",
+    /** Камікадзе вже пішов на свій вибух. */
+    val blastUsed: Boolean = false,
     /** Головна новина, що показується на початку фази. */
     val news: String = "",
     /** Особисті результати перевірок: id → (ключ → текст). */
@@ -124,6 +149,16 @@ data class Game(
 ) {
     fun role(id: String): Role? = roles[id]?.let { r -> Role.entries.firstOrNull { it.name == r } }
     fun alive(id: String) = id in roles && id !in dead
+
+    /** Що гравець робить цієї ночі: у Сержанта й Камікадзе це залежить від ходу гри. */
+    fun actOf(id: String): NightAct {
+        val r = role(id) ?: return NightAct.NONE
+        return when (r) {
+            Role.SERGEANT -> if (aliveIds.none { role(it) == Role.SHERIFF }) NightAct.CHECK_MAFIA else NightAct.NONE
+            Role.KAMIKAZE -> if (blastUsed) NightAct.NONE else NightAct.BLAST
+            else -> r.act
+        }
+    }
     val aliveIds get() = roles.keys.filter { it !in dead }.sorted()
     val inGame get() = state != State.LOBBY && state != State.OVER
     val inLobby get() = state == State.LOBBY

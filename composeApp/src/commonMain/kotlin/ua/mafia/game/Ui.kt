@@ -129,7 +129,7 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
         )
     }
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
-    if (vm.showThemesOffer) ThemesOfferDialog(vm)
+    vm.offer?.let { OfferDialog(vm, it) }
     if (vm.confirmDelete) DeleteDataDialog(vm)
     if (vm.showSettings) SettingsDialog(vm)
     if (vm.showFeedback) FeedbackDialog(vm)
@@ -153,30 +153,36 @@ private fun DeleteDataDialog(vm: GameViewModel) {
     )
 }
 
-/** Mac і веб: умова для нуарних тем і поле для промокоду за донат. */
+/** Mac і веб: умова для платного набору (нуарні теми чи розширені ролі) і поле для промокоду за донат. */
 @Composable
-private fun ThemesOfferDialog(vm: GameViewModel) {
+private fun OfferDialog(vm: GameViewModel, product: String) {
+    val roles = product == ROLES_PRODUCT
     var code by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun tg(text: String) = vm.pf.openUrl("$AUTHOR_TG?text=" + text.encodeUrl())
     AlertDialog(
-        onDismissRequest = { vm.showThemesOffer = false },
-        title = { Text("Нуарні теми") },
+        onDismissRequest = { vm.offer = null },
+        title = { Text(if (roles) "Розширені ролі" else "Нуарні теми") },
         text = {
             Column {
-                Text("Кіно, Чикаго 1930 і Неонуар — подяка за донат від 100 грн на розвиток гри.")
+                Text(
+                    if (roles) Role.entries.filter { it.paid }.joinToString { it.title } + " — подяка за донат від 100 грн на розвиток гри."
+                    else "Кіно, Чикаго 1930 і Неонуар — подяка за донат від 100 грн на розвиток гри."
+                )
                 Spacer(Modifier.height(8.dp))
                 Text("1. Задонать від 100 грн.\n2. Напиши мені в Telegram — надішлю особистий промокод.\n3. Введи його нижче.",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
-                Text("Код одноразовий і відкриває теми на цьому пристрої. Тему для кімнати обирає її власник — гравці бачать її, поки він у кімнаті.",
+                Text(
+                    if (roles) "Код одноразовий і відкриває ролі на цьому пристрої. Ролі для партії вмикає власник кімнати — грати з ними можуть усі в кімнаті."
+                    else "Код одноразовий і відкриває теми на цьому пристрої. Тему для кімнати обирає її власник — гравці бачать її, поки він у кімнаті.",
                     style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (DONATE_URL.isNotBlank()) OutlinedButton({ vm.pf.openUrl(DONATE_URL) }) { Text("Задонатити") }
-                    OutlinedButton({ tg("Привіт! Задонатив на Мафію, хочу промокод на нуарні теми 🎭") }) { Text("Написати") }
+                    OutlinedButton({ tg("Привіт! Задонатив на Мафію, хочу промокод на " + (if (roles) "розширені ролі" else "нуарні теми") + " 🎭") }) { Text("Написати") }
                 }
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(code, { code = it.uppercase().take(16); err = null }, Modifier.fillMaxWidth(),
@@ -190,7 +196,7 @@ private fun ThemesOfferDialog(vm: GameViewModel) {
                 scope.launch { err = vm.redeemCode(code); busy = false }
             }, enabled = !busy && code.isNotBlank()) { Text(if (busy) "Перевіряю…" else "Активувати") }
         },
-        dismissButton = { TextButton({ vm.showThemesOffer = false }) { Text("Закрити") } },
+        dismissButton = { TextButton({ vm.offer = null }) { Text("Закрити") } },
     )
 }
 
@@ -382,7 +388,7 @@ fun RulesDialog(onClose: () -> Unit) {
                         Icon(role.icon, null, tint = role.color, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text(role.title, fontWeight = FontWeight.Bold, color = role.color)
+                            Text(role.title + if (role.paid) " · розширений набір" else "", fontWeight = FontWeight.Bold, color = role.color)
                             Text(role.about, style = MaterialTheme.typography.bodySmall)
                         }
                     }

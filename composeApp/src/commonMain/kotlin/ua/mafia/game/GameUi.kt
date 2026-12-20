@@ -201,10 +201,23 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
     val mine = g.night[me]?.takeIf { it.phase == g.phase }
     SectionCard {
         when (g.state) {
-            State.NIGHT -> when (role.act) {
+            State.NIGHT -> when (g.actOf(me)) {
                 NightAct.NONE -> {
                     Title("Ніч. Ти спиш…")
-                    Hint("Мирні вночі нічого не роблять. Чекай ранку — і уважно читай, хто що каже вдень.")
+                    Hint(when (role) {
+                        Role.SERGEANT -> "Поки Шериф живий, ти бачиш результати його перевірок. Загине — перевірятимеш сам."
+                        Role.IMMORTAL -> "Уночі тебе не вбити. Чекай ранку — і шукай мафію вдень."
+                        Role.WEREWOLF -> "Ти спиш. Якщо мафія прийде по тебе — перейдеш на її бік."
+                        Role.KAMIKAZE -> "Свій вибух ти вже використав(ла). Тепер допомагай місту вдень."
+                        else -> "Мирні вночі нічого не роблять. Чекай ранку — і уважно читай, хто що каже вдень."
+                    })
+                }
+                NightAct.BLAST -> {
+                    Title("Піти на вибух?")
+                    Hint("Лише раз за гру. Якщо гравець — мафія або Маніяк, гинете обоє. Якщо ні — гинеш лише ти.")
+                    (Logic.nightTargets(g, me) + SKIP).forEach { id ->
+                        Choice(r, id, mine?.target == id, { vm.nightAct(id) }, accent = Palette.red)
+                    }
                 }
                 NightAct.KILL, NightAct.CHECK_SHERIFF_AND_KILL -> {
                     Title(if (role == Role.DON) "Кого вбиває мафія?" else "Обери жертву")
@@ -233,13 +246,18 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
                     opts.filter { it != mine?.target }.forEach { id -> Choice(r, id, mine?.target2 == id, { vm.nightAct(mine?.target ?: "", id) }) }
                 }
                 else -> {
-                    Title(when (role.act) {
+                    Title(when (g.actOf(me)) {
                         NightAct.CHECK_MAFIA -> "Кого перевірити?"
                         NightAct.HEAL -> "Кого лікувати?"
                         NightAct.VISIT -> "До кого піти?"
+                        NightAct.DEFEND -> "Кого з мафії захистити?"
+                        NightAct.WATCH -> "За ким стежити?"
                         else -> "Кого вбити?"
                     })
-                    when (role.act) {
+                    when (g.actOf(me)) {
+                        NightAct.DEFEND -> Hint("Якщо Шериф перевірить цього гравця цієї ночі, побачить «не мафія».")
+                        NightAct.WATCH -> Hint("Вранці дізнаєшся, до кого він ходив уночі.")
+                        NightAct.CHECK_MAFIA -> if (role == Role.SERGEANT) Hint("Шерифа більше немає — тепер перевіряєш ти.")
                         NightAct.HEAL -> Hint("Одного гравця двічі поспіль лікувати не можна, себе — лише раз за гру.")
                         NightAct.VISIT -> Hint("Його дія цієї ночі не спрацює, а вдень у нього алібі.")
                         else -> {}
@@ -281,7 +299,7 @@ private fun ActionCard(vm: GameViewModel, r: Room) {
                 }
             }
         }
-        if (g.state == State.NIGHT && role.act != NightAct.NONE && Logic.done(g, me)) {
+        if (g.state == State.NIGHT && g.actOf(me) != NightAct.NONE && Logic.done(g, me)) {
             Spacer(Modifier.height(6.dp))
             Text("Хід зроблено. Можна змінити до кінця ночі.", color = Palette.green, style = MaterialTheme.typography.bodySmall)
         }
@@ -300,7 +318,7 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
                 Logic.actors(g).forEach { id ->
                     val a = g.night[id]?.takeIf { it.phase == g.phase }
                     val role = g.role(id)!!
-                    val text = if (a == null || a.target.isBlank()) "ще думає…" else actionText(r, role, a)
+                    val text = if (a == null || a.target.isBlank()) "ще думає…" else actionText(r, g.actOf(id), a)
                     Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(role.icon, null, tint = role.color, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -327,16 +345,20 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
 }
 
 /** Опис нічного ходу для ведучого й глядачів. */
-private fun actionText(r: Room, role: Role, a: Action): String {
+private fun actionText(r: Room, act: NightAct, a: Action): String {
     val t = r.nameOf(a.target)
     val t2 = a.target2.takeIf { it.isNotBlank() && it != SKIP }?.let { r.nameOf(it) }
-    return when (role.act) {
+    if (a.target == SKIP) return "чекає"
+    return when (act) {
         NightAct.KILL, NightAct.KILL_SOLO -> "вбити $t"
         NightAct.CHECK_SHERIFF_AND_KILL -> "вбити $t" + (t2?.let { ", перевірити $it" } ?: "")
         NightAct.CHECK_MAFIA -> "перевірити $t"
         NightAct.HEAL -> "лікувати $t"
         NightAct.VISIT -> "іде до $t"
         NightAct.COMPARE -> "порівняти $t і ${t2 ?: "…"}"
+        NightAct.DEFEND -> "захищає $t"
+        NightAct.BLAST -> "вибух на $t"
+        NightAct.WATCH -> "стежить за $t"
         NightAct.NONE -> ""
     }
 }
@@ -381,7 +403,7 @@ private fun PlayersCard(vm: GameViewModel, r: Room) {
                         if (!dead && (g.state == State.VOTE || g.state == State.REVOTE))
                             g.votes[id]?.takeIf { it.phase == g.phase }?.let { add(if (it.target == SKIP) "утримався(лась)" else "голос: ${r.nameOf(it.target)}") }
                         if (!dead && g.state == State.NIGHT && r.omniscient(me))
-                            g.night[id]?.takeIf { it.phase == g.phase && it.target.isNotBlank() }?.let { add(actionText(r, g.role(id)!!, it)) }
+                            g.night[id]?.takeIf { it.phase == g.phase && it.target.isNotBlank() }?.let { add(actionText(r, g.actOf(id), it)) }
                         if (!dead && id in g.nominees && (g.state == State.DEFENSE || g.state == State.REVOTE)) add("на голосуванні")
                         if (vm.clock - (r.players[id]?.seen ?: 0) > 25_000 && id != me) add(if (id in r.players) "не на зв'язку" else "вийшов")
                     }
