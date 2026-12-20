@@ -30,6 +30,7 @@ class DesktopPlatform : Platform {
 
     override val updateKey = "dmg"
     override val updateLabel = "Завантажити"
+    override val label = "Mac (${System.getProperty("os.version")})"
 
     override fun load(key: String): String? = prefs.get(key, null)
     override fun save(key: String, value: String?) {

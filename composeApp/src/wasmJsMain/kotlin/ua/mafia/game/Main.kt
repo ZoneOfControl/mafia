@@ -57,6 +57,7 @@ class WebPlatform : Platform {
 
     override val updateKey: String? = null
     override val isWeb = true
+    override val label = "веб"
 
     override fun load(key: String): String? = localStorage.getItem("$prefix$key")
     override fun save(key: String, value: String?) {

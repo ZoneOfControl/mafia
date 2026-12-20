@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
@@ -55,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role as A11yRole
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +84,8 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
                 DropdownMenuItem({ Text("Правила й ролі") }, { menu = false; rules = true })
                 DropdownMenuItem({ Text("Конфіденційність") }, { menu = false; vm.pf.openUrl(PRIVACY_URL) })
                 DropdownMenuItem({ Text(if (vm.soundOn) "Вимкнути звук" else "Увімкнути звук") }, { menu = false; vm.toggleSound() })
+                DropdownMenuItem({ Text("Налаштування") }, { menu = false; vm.showSettings = true }, leadingIcon = { Icon(Icons.Filled.Settings, null) })
+                DropdownMenuItem({ Text("Відгук і ідеї") }, { menu = false; vm.showFeedback = true })
                 DropdownMenuItem({ Text("Вийти з кімнати") }, { menu = false; vm.leave() },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) })
                 if (vm.isHost) DropdownMenuItem({ Text("Закрити кімнату для всіх", color = Palette.red) }, { menu = false; vm.closeRoom() })
@@ -139,7 +147,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
     val err = Logic.startError(r)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionCard {
-            Text("Гравці", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SectionTitle("Гравці")
             Spacer(Modifier.height(6.dp))
             r.players.entries.sortedBy { it.value.joined }.forEach { (id, p) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -162,7 +170,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
         }
 
         SectionCard {
-            Text("Оформлення", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SectionTitle("Оформлення")
             Text(if (host) "Обери, як виглядатиме гра для всіх у кімнаті." else "Обирає власник кімнати.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             Spacer(Modifier.height(8.dp))
@@ -175,8 +183,10 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
                         val sel = l == cur
                         val locked = l.paid && !owned
                         Row(
-                            Modifier.weight(1f).height(48.dp).choiceDecor(sel, Palette.gold)
-                                .clickable(enabled = host && !sel) { if (locked) vm.lockedTheme() else vm.setSettings(s.copy(theme = l.key)) }
+                            Modifier.weight(1f).heightIn(min = 48.dp).choiceDecor(sel, Palette.gold)
+                                .selectable(sel, enabled = host, role = A11yRole.RadioButton) {
+                                    if (sel) Unit else if (locked) vm.lockedTheme() else vm.setSettings(s.copy(theme = l.key))
+                                }
                                 .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -211,7 +221,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
         }
 
         SectionCard {
-            Text("Ведучий", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SectionTitle("Ведучий")
             Spacer(Modifier.height(8.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 SegmentedButton(!s.human, { vm.setSettings(s.copy(human = false)) }, SegmentedButtonDefaults.itemShape(0, 2), enabled = host) { Text("Застосунок") }
@@ -242,14 +252,15 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
 
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Ролі", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                SectionTitle("Ролі", Modifier.weight(1f))
                 Text("авто", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(6.dp))
-                Switch(s.auto, { vm.setSettings(if (it) s.copy(auto = true) else eff.copy(auto = false)) }, enabled = host)
+                Switch(s.auto, { vm.setSettings(if (it) s.copy(auto = true) else eff.copy(auto = false)) },
+                    Modifier.semantics { contentDescription = "Автоматичний набір ролей" }, enabled = host)
             }
             if (s.auto) Text("Набір ролей підбирається сам під кількість гравців.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             fun edit(f: (Settings) -> Settings) = vm.setSettings(f(eff).copy(auto = false))
-            RoleRow(Role.MAFIA) { Stepper(eff.mafia, { n -> edit { it.copy(mafia = n) } }, host, 0, 5) }
+            RoleRow(Role.MAFIA) { Stepper(eff.mafia, { n -> edit { it.copy(mafia = n) } }, host, 0, 5, label = "мафія") }
             RoleSwitch(Role.DON, eff.don, host) { v -> edit { it.copy(don = v) } }
             RoleSwitch(Role.SHERIFF, eff.sheriff, host) { v -> edit { it.copy(sheriff = v) } }
             RoleSwitch(Role.DOCTOR, eff.doctor, host) { v -> edit { it.copy(doctor = v) } }
@@ -262,10 +273,10 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
         }
 
         SectionCard {
-            Text("Налаштування", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            SectionTitle("Налаштування")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Показувати роль вибулого", Modifier.weight(1f))
-                Switch(s.openRoles, { vm.setSettings(s.copy(openRoles = it)) }, enabled = host)
+                Switch(s.openRoles, { vm.setSettings(s.copy(openRoles = it)) }, Modifier.semantics { contentDescription = "Показувати роль вибулого" }, enabled = host)
             }
             fun secs(v: Int) = if (v % 60 == 0) "${v / 60} хв" else if (v > 60) "${v / 60}:${(v % 60).toString().padStart(2, '0')}" else "$v с"
             TimerRow("Ніч", s.nightSec, host, 15, 180, ::secs) { vm.setSettings(s.copy(nightSec = it)) }
@@ -292,7 +303,8 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
 private fun RoleRow(role: Role, trailing: @Composable () -> Unit) {
     var info by remember { mutableStateOf(false) }
     Column {
-        Row(Modifier.fillMaxWidth().clickable { info = !info }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (info) "Сховати опис ролі" else "Прочитати опис ролі") { info = !info }
+            .padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             RoleIcon(role.icon, role.color)
             Spacer(Modifier.width(10.dp))
             Text(role.title, Modifier.weight(1f))
@@ -304,7 +316,7 @@ private fun RoleRow(role: Role, trailing: @Composable () -> Unit) {
 
 @Composable
 private fun RoleSwitch(role: Role, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) =
-    RoleRow(role) { Switch(on, onChange, enabled = enabled) }
+    RoleRow(role) { Switch(on, onChange, Modifier.semantics { contentDescription = role.title }, enabled = enabled) }
 
 @Composable
 fun RoleIcon(icon: ImageVector, color: Color) = Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
@@ -313,6 +325,6 @@ fun RoleIcon(icon: ImageVector, color: Color) = Icon(icon, null, tint = color, m
 private fun TimerRow(label: String, v: Int, enabled: Boolean, min: Int, max: Int, fmt: (Int) -> String, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Stepper(v, onChange, enabled, min, max, step = 15, format = fmt)
+        Stepper(v, onChange, enabled, min, max, step = 15, label = label, format = fmt)
     }
 }

@@ -74,7 +74,9 @@ fun Modifier.bubble(mine: Boolean, mafia: Boolean, narrator: Boolean): Modifier 
     val c = look.colors
     val accent = when { narrator -> c.accent; mafia -> c.red; else -> c.accent }
     return when (look) {
-        Look.CASE -> this.shadow(2.dp).background(when {
+        Look.CASE -> this.shadow(2.dp).background(if (LookState.dark) when {
+            narrator -> Color(0xFF3A3020); mafia -> Color(0xFF3D211D); mine -> Color(0xFF332B20); else -> Color(0xFF27221B)
+        } else when {
             narrator -> Color(0xFFF3E3B0); mafia -> Color(0xFFEBCFC4); mine -> Color(0xFFE2D5B4); else -> Color(0xFFF4ECD8)
         }).padding(horizontal = 10.dp, vertical = 7.dp)
         Look.CINEMA -> this.background(if (mine) Color(0xFF4A0E13) else Color.Black.a(.55f))

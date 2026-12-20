@@ -52,6 +52,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     // У збірці для Google Play (-Pplay=true) перевірки немає зовсім: там оновлює сам Play.
     override val updateKey = if (BuildInfo.PLAY) null else "apk"
     override val updateLabel = "Завантажити"
+    override val label = "Android ${android.os.Build.VERSION.RELEASE}"
+    override val storeUrl = "https://play.google.com/store/apps/details?id=${app.packageName}"
 
     override fun load(key: String): String? = prefs.getString(key, null)
     override fun save(key: String, value: String?) {
