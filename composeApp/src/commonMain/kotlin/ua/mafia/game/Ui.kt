@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material.icons.filled.VolumeOff
@@ -63,6 +67,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,10 +85,13 @@ fun MafiaApp(vm: GameViewModel) {
     val r = vm.room
     val look = r?.let { Look.of(it.settings.theme) } ?: Look.CASE
     val night = r?.game?.state == State.NIGHT
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (vm.brightness) { Brightness.LIGHT -> false; Brightness.DARK -> true; Brightness.SYSTEM -> systemDark }
     // Палітра читає ці значення під час композиції; зміна теми перебудовує екран повністю (key).
     LookState.look = look
     LookState.night = night
-    key(look) { MafiaTheme(look) { MafiaRoot(vm, look, night) } }
+    LookState.dark = dark && look.darkable
+    key(look, LookState.dark) { MafiaTheme(look) { MafiaRoot(vm, look, night) } }
 }
 
 @Composable
@@ -121,6 +131,9 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
     vm.offer?.let { OfferDialog(vm, it) }
     if (vm.confirmDelete) DeleteDataDialog(vm)
+    if (vm.showSettings) SettingsDialog(vm)
+    if (vm.showFeedback) FeedbackDialog(vm)
+    if (vm.showOnboarding && vm.termsPending == null && vm.error == null) OnboardingDialog(vm)
 }
 
 @Composable
@@ -188,7 +201,7 @@ private fun OfferDialog(vm: GameViewModel, product: String) {
 }
 
 /** Кодування тексту для параметра посилання (UTF-8, як encodeURIComponent). */
-private fun String.encodeUrl(): String = buildString {
+internal fun String.encodeUrl(): String = buildString {
     for (b in this@encodeUrl.encodeToByteArray()) {
         val c = b.toInt() and 0xff
         if (c in 'a'.code..'z'.code || c in 'A'.code..'Z'.code || c in '0'.code..'9'.code || c.toChar() in "-_.~") append(c.toChar())
@@ -244,7 +257,7 @@ private fun UpdateBanner(vm: GameViewModel, u: UpdateInfo) {
 private fun Toast(text: String, onDone: () -> Unit) {
     LaunchedEffect(text) { delay(4000); onDone() }
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomCenter) {
-        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF30364D), shadowElevation = 6.dp) {
+        Surface(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, shape = RoundedCornerShape(12.dp), color = Color(0xFF30364D), contentColor = Color.White, shadowElevation = 6.dp) {
             Text(text, Modifier.padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 420.dp))
         }
     }
@@ -299,7 +312,7 @@ private fun MenuScreen(vm: GameViewModel) {
                     keyboardActions = KeyboardActions(onGo = { vm.join() }),
                 )
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton({ vm.join() }, Modifier.height(56.dp), enabled = !vm.busy) {
+                OutlinedButton({ vm.join() }, Modifier.heightIn(min = 56.dp), enabled = !vm.busy) {
                     Icon(Icons.AutoMirrored.Filled.Login, null); Spacer(Modifier.width(6.dp)); Text("Увійти")
                 }
             }
@@ -308,10 +321,19 @@ private fun MenuScreen(vm: GameViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Версія ${BuildInfo.VERSION_NAME}", color = Palette.muted, style = MaterialTheme.typography.bodySmall)
                 IconButton(vm::toggleSound) {
-                    Icon(if (vm.soundOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff, "Звук", tint = Palette.muted)
+                    Icon(if (vm.soundOn) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                        if (vm.soundOn) "Вимкнути звук" else "Увімкнути звук", tint = Palette.muted)
                 }
             }
+            OutlinedButton(vm::inviteToApp, Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Запросити друзів у гру")
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton({ vm.showSettings = true }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Filled.Settings, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Налаштування")
+            }
             RulesButton()
+            TextButton({ vm.showFeedback = true }) { Text("Відгук і ідеї") }
             TextButton({ vm.pf.openUrl(PRIVACY_URL) }) { Text("Конфіденційність", color = Palette.muted) }
             TextButton({ vm.confirmDelete = true }, enabled = !vm.busy) { Text("Видалити мої дані", color = Palette.muted) }
         }
@@ -324,11 +346,12 @@ private fun MenuScreen(vm: GameViewModel) {
 fun Avatar(name: String, id: String, size: Dp = 36.dp, dead: Boolean = false) = ThemedAvatar(name, id, size, dead)
 
 @Composable
-fun Stepper(value: Int, onChange: (Int) -> Unit, enabled: Boolean, min: Int, max: Int, step: Int = 1, format: (Int) -> String = { "$it" }) {
+fun Stepper(value: Int, onChange: (Int) -> Unit, enabled: Boolean, min: Int, max: Int, step: Int = 1, label: String = "", format: (Int) -> String = { "$it" }) {
+    val what = if (label.isBlank()) "" else ": $label"
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ onChange((value - step).coerceAtLeast(min)) }, enabled = enabled && value > min) { Icon(Icons.Filled.Remove, "Менше") }
+        IconButton({ onChange((value - step).coerceAtLeast(min)) }, enabled = enabled && value > min) { Icon(Icons.Filled.Remove, "Менше$what") }
         Text(format(value), Modifier.widthIn(min = 44.dp), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-        IconButton({ onChange((value + step).coerceAtMost(max)) }, enabled = enabled && value < max) { Icon(Icons.Filled.Add, "Більше") }
+        IconButton({ onChange((value + step).coerceAtMost(max)) }, enabled = enabled && value < max) { Icon(Icons.Filled.Add, "Більше$what") }
     }
 }
 

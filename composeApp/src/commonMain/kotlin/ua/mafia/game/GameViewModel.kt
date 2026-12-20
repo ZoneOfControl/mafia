@@ -68,6 +68,52 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     fun updateServer(v: String) { server = v.trim(); pf.save("server", server.ifEmpty { null }) }
     fun toggleSound() { soundOn = !soundOn; pf.save("sound", if (soundOn) null else "off") }
 
+    /** Світла чи темна безкоштовна тема (лише на цьому пристрої). */
+    var brightness by mutableStateOf(Brightness.of(pf.load("brightness")))
+        private set
+    fun updateBrightness(b: Brightness) {
+        brightness = b
+        pf.save("brightness", b.key.takeIf { b != Brightness.LIGHT })
+        pf.track("brightness", mapOf("mode" to b.key))
+    }
+
+    // ---------- Знайомство, відгук, поширення ----------
+
+    /** Короткий туторіал: показується при першому запуску, потім — з меню. */
+    var showOnboarding by mutableStateOf(pf.load("onboarded") == null)
+    fun finishOnboarding(skipped: Boolean, page: Int) {
+        showOnboarding = false
+        if (pf.load("onboarded") == null) pf.track("onboarding", mapOf("skipped" to skipped, "page" to page))
+        pf.save("onboarded", ONBOARDING_VERSION)
+    }
+
+    var showFeedback by mutableStateOf(false)
+    var showSettings by mutableStateOf(false)
+
+    /** Розповісти друзям про гру (з головного екрана, без кімнати). */
+    fun inviteToApp() {
+        val msg = pf.share("Граймо в Мафію онлайн: кожен зі свого телефона, з чатом і таємним чатом мафії 🎭\n$WEB_URL")
+        pf.track("share", mapOf("what" to "app"))
+        if (msg != null) toast = msg
+    }
+
+    /** Поділитися результатом партії. */
+    fun shareResult() {
+        val r = room ?: return
+        val g = r.game
+        if (g.state != State.OVER) return
+        val lines = Team.entries.mapNotNull { t ->
+            val m = g.roles.keys.filter { g.role(it)?.team == t }
+            if (m.isEmpty()) null else "${t.title}: " + m.joinToString { "${r.nameOf(it)} (${g.role(it)!!.title})" }
+        }
+        val mine = g.role(myId)?.let { role -> if (role.team.name == g.winner) "Я був(ла) «${role.title}» і переміг(ла)!" else "Я був(ла) «${role.title}»." } ?: ""
+        val text = "🎭 Мафія · ${r.name}\n${Logic.winnerText(g.winner)}\n$mine\n\n" + lines.joinToString("\n") +
+            "\n\nЗаходь на реванш: ${WEB_URL}?room=${code ?: ""}"
+        val msg = pf.share(text)
+        pf.track("share", mapOf("what" to "result"))
+        if (msg != null) toast = msg
+    }
+
     /** Правила спілкування: приймаються один раз перед першим входом у кімнату (вимога Google Play до чатів). */
     var termsOk by mutableStateOf(pf.load("terms") == TERMS_VERSION)
         private set
@@ -255,10 +301,11 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
                     }
                 }
             }
-            for (k in listOf("name", "room", "terms", "muted", "sound")) pf.save(k, null)
+            for (k in listOf("name", "room", "terms", "muted", "sound", "brightness")) pf.save(k, null)
             myId = randomId().also { pf.save("id", it) }
             name = ""
             soundOn = true
+            brightness = Brightness.LIGHT
             termsOk = false
             muted = emptySet()
             joinCode = ""
@@ -270,6 +317,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         val c = code ?: return
         val r = room ?: return
         val msg = pf.share("Заходь грати в Мафію! Кімната «${r.name}», код $c\n${WEB_URL}?room=$c")
+        pf.track("share", mapOf("what" to "room"))
         if (msg != null) toast = msg
     }
 

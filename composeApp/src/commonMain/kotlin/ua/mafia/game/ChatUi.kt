@@ -108,7 +108,9 @@ private fun Message(r: Room, m: Msg, me: String, hidden: Boolean, onToggleMute: 
         if (!mine) {
             // Торкнутися аватарки — приховати / показати повідомлення цього гравця (лише в себе)
             Box {
-                Box(Modifier.clickable { menu = true }) { Avatar(m.name, m.from, 28.dp) }
+                Box(Modifier.clickable(onClickLabel = if (hidden) "Показати повідомлення ${m.name}" else "Приховати повідомлення ${m.name}") { menu = true }) {
+                    Avatar(m.name, m.from, 28.dp)
+                }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
                         { Text(if (hidden) "Показати повідомлення ${m.name}" else "Приховати повідомлення ${m.name}") },

@@ -1,5 +1,9 @@
 package ua.mafia.game
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role as A11yRole
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
@@ -8,6 +12,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +36,7 @@ import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.HowToVote
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Timer
@@ -119,7 +126,8 @@ private fun GameMain(vm: GameViewModel, r: Room) {
 private fun NewsCard(g: Game) {
     if (g.news.isBlank()) return
     ThemedSection(accent = true) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Новини фази (хто загинув, хто переміг) зачитуються програмою читання з екрана самі
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
             Icon(phaseIcon(g), null, tint = Palette.gold)
             Spacer(Modifier.width(12.dp))
             Text(g.news, style = MaterialTheme.typography.bodyLarge)
@@ -133,7 +141,7 @@ private fun MyRoleCard(vm: GameViewModel, r: Room) {
     val me = vm.myId
     val role = g.role(me)
     var open by remember { mutableStateOf(false) }
-    SectionCard(Modifier.clickable { open = !open }) {
+    SectionCard(Modifier.clickable(onClickLabel = if (open) "Сховати опис ролі" else "Прочитати опис ролі") { open = !open }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (icon, color, title) = when {
                 vm.isNarrator -> Triple(Icons.Filled.RecordVoiceOver, Palette.gold, "Ти ведучий")
@@ -165,8 +173,8 @@ private fun MyRoleCard(vm: GameViewModel, r: Room) {
 @Composable
 private fun Choice(r: Room, id: String, selected: Boolean, onClick: () -> Unit, extra: String = "", accent: Color = Palette.gold) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).choiceDecor(selected, accent)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 48.dp).choiceDecor(selected, accent)
+            .selectable(selected, role = A11yRole.RadioButton, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
       CompositionLocalProvider(LocalContentColor provides choiceInk(selected)) {
@@ -440,6 +448,10 @@ private fun OverCard(vm: GameViewModel, r: Room) {
                 if (members.isNotEmpty()) CreditLine(t.title, members.joinToString { "${r.nameOf(it)} (${g.role(it)!!.title})" }, tc)
             }
             Spacer(Modifier.height(14.dp))
+            ThemedButton(vm::shareResult) {
+                Icon(Icons.Filled.Share, null); Spacer(Modifier.width(8.dp)); Text("Поділитися результатом")
+            }
+            Spacer(Modifier.height(6.dp))
             if (vm.isHost) ThemedButton(vm::newGame) {
                 Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text("Нова гра в цій кімнаті")
             } else Text("Нову партію почне ${r.nameOf(r.host)}.", color = Palette.muted)

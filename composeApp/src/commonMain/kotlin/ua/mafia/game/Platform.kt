@@ -17,6 +17,10 @@ interface Platform {
     val updateKey: String?
     val updateLabel: String get() = "Оновити"
     val isWeb: Boolean get() = false
+    /** Назва платформи для відгуку («Android», «Mac», «веб»). */
+    val label: String
+    /** Сторінка гри в магазині застосунків, щоб поставити оцінку (null — немає). */
+    val storeUrl: String? get() = null
     /** Покупки в застосунку: лише Android (Google Play). */
     val store: Store? get() = null
 
