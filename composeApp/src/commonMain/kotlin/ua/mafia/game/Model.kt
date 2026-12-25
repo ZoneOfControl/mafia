@@ -1,5 +1,7 @@
 package ua.mafia.game
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -174,6 +176,7 @@ data class Msg(
     val ch: String = "all",
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Room(
     val name: String = "",
@@ -183,6 +186,12 @@ data class Room(
     val settings: Settings = Settings(),
     val game: Game = Game(),
     val chat: Map<String, Msg> = emptyMap(),
+    /**
+     * Захищена кімната: читають її лише гравці, а пише кожен тільки своє. Id гравця тут — його id входу (Auth.uid).
+     * У звичайній кімнаті поля немає зовсім: старі правила бази його не пропустять.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val secure: Boolean = false,
 ) {
     fun nameOf(id: String) = players[id]?.name?.ifBlank { null } ?: "Гравець"
     val narrator get() = if (settings.human) settings.narratorId.takeIf { it in players } ?: host else ""

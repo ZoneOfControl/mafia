@@ -100,4 +100,4 @@
 ### Налаштування (один раз)
 - **Secrets** (Settings → Secrets and variables → Actions): `MAFIA_KEYSTORE_BASE64`, `MAFIA_STORE_PASSWORD`, `MAFIA_SERVER` (адреса Firebase). Сам ключ `mafia.jks` у репозиторій не додавати — без нього не вийде випускати оновлення для Android.
 - **Pages**: Settings → Pages → Source: **GitHub Actions**.
-- **Firebase**: Realtime Database → Rules — вміст `firebase-rules.json` (читати й писати можна лише кімнату, код якої знаєш).
+- **Firebase**: Realtime Database → Rules — вміст `firebase-rules.json` (читати й писати можна лише кімнату, код якої знаєш; захищену — лише її гравцям). Захищені кімнати вмикає запис `config` у базі, порядок — у [docs/firebase-check.md](docs/firebase-check.md).

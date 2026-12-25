@@ -13,8 +13,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.random.Random
 
 /** Стан застосунку і всі дії гравця. Спільний для Android, Mac і вебу. */
-class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
-    var myId: String = pf.load("id") ?: randomId().also { pf.save("id", it) }
+class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHost: String = "") {
+    /** Випадковий ідентифікатор цього пристрою. */
+    private var deviceId: String = pf.load("id") ?: randomId().also { pf.save("id", it) }
+    /** Хто я в кімнаті: у звичайній — id пристрою, у захищеній — id входу. */
+    var myId: String = deviceId
         private set
 
     var name by mutableStateOf(pf.load("name") ?: "")
@@ -49,7 +52,21 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     private var lastBeat = 0L
     private var advancedPhase = ""
 
-    private fun repo() = Repo(server)
+    private val auth = Auth(pf, authHost)
+    /** Публічний ключ входу; порожньо — кімната звичайна, вхід не потрібен. */
+    private var key = ""
+
+    private fun repo() = signed(key)
+    private fun signed(k: String) = if (k.isEmpty()) Repo(server) else Repo(server) { renew -> auth.token(k, renew) }
+
+    /** Налаштуватись на кімнату: у захищену входимо під id входу. */
+    private suspend fun prepare(c: String) {
+        key = ""; myId = deviceId
+        if (!Repo(server).isSecure(c)) return
+        val k = Repo(server).config().key.ifEmpty { throw ServerError("Онови гру, щоб зайти в цю кімнату.") }
+        auth.token(k)
+        key = k; myId = auth.uid
+    }
 
     fun updateName(v: String) { name = v.take(20); pf.save("name", name.trim().ifEmpty { null }) }
     fun updateServer(v: String) { server = v.trim(); pf.save("server", server.ifEmpty { null }) }
@@ -171,15 +188,21 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         if (!checkInput()) return
         if (needTerms(::create)) return
         launchBusy {
-            val r = repo()
+            val r = Repo(server)
             var c: String
             do { c = Random.nextInt(10000, 100000).toString() } while (r.exists(c))
+            // Захист вмикається на сервері (config/protect). Не вдалося увійти — створюємо звичайну кімнату, гра важливіша
+            val cfg = runCatching { r.config() }.getOrDefault(Config())
+            val secure = cfg.protect && cfg.key.isNotEmpty() && runCatching { auth.token(cfg.key) }.isSuccess
+            key = if (secure) cfg.key else ""
+            myId = if (secure) auth.uid else deviceId
             val t = now()
-            r.putRoom(c, Room(
+            repo().putRoom(c, Room(
                 name = RoomNames.random(), host = myId, created = t,
                 players = mapOf(myId to me(t)),
                 settings = Settings(narratorId = myId, theme = Look.random(ownsThemes).key),
                 chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
+                secure = secure,
             ))
             pf.track("room_create")
             enter(c)
@@ -192,13 +215,24 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         if (!checkInput()) return
         if (needTerms { join(c) }) return
         launchBusy {
+            prepare(c)
             val r = repo()
-            val rm = r.getRoom(c) ?: run { error = "Кімнату $c не знайдено."; return@launchBusy }
+            // У захищену кімнату не зазирнеш, доки не станеш її гравцем: спершу заходимо, потім перевіряємо місце
+            var entered = false
+            val rm = (try { r.getRoom(c) } catch (e: Denied) {
+                if (key.isEmpty()) throw e
+                r.patch(c, mapOf("players/$myId" to enc(Player.serializer(), me())))
+                entered = true
+                r.getRoom(c)?.let { it.copy(players = it.players - myId) }
+            }) ?: run { error = "Кімнату $c не знайдено."; return@launchBusy }
             if (myId !in rm.players) {
-                if (rm.players.size >= MAX_PLAYERS + 1) { error = "Кімната повна."; return@launchBusy }
+                if (rm.players.size >= MAX_PLAYERS + 1) {
+                    if (entered) r.patch(c, mapOf("players/$myId" to null))
+                    error = "Кімната повна."; return@launchBusy
+                }
                 val t = now()
-                r.patch(c, mapOf(
-                    "players/$myId" to enc(Player.serializer(), me(t)),
+                val add = if (entered) emptyMap() else mapOf("players/$myId" to enc(Player.serializer(), me(t)))
+                r.patch(c, add + mapOf(
                     "chat/${msgKey(t)}" to enc(Msg.serializer(), Msg(text = "${name.trim()} заходить у кімнату" +
                         (if (rm.game.inGame) " (дивитиметься гру до наступної партії)." else "."), t = t, ch = Channel.SYS)),
                 ))
@@ -221,6 +255,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     private fun exit(msg: String? = null) {
         poll?.cancel(); poll = null
         code = null; room = null
+        key = ""; myId = deviceId
         pf.save("room", null)
         advancedPhase = ""
         if (msg != null) toast = msg
@@ -229,28 +264,40 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     fun leave() {
         val c = code ?: return
         val r = room
+        val myId = myId
+        val repo = repo()
         exit()
         if (r == null) return
         pf.track("room_leave", mapOf("stage" to if (r.game.inGame) "game" else "lobby", "players" to r.players.size))
         scope.launch {
             runCatching {
                 val others = r.players.keys - myId
-                if (others.isEmpty()) { repo().deleteRoom(c); return@launch }
+                if (others.isEmpty()) { closeAsLast(repo, c, r, myId); return@launch }
                 val p = mutableMapOf<String, JsonElement?>("players/$myId" to null)
                 if (r.host == myId) p["host"] = JsonPrimitive(others.minBy { r.players[it]!!.joined })
-                if (r.game.inGame && r.game.alive(myId)) p["game"] = enc(Game.serializer(), Logic.left(r, myId))
+                if (canWriteGame(r, myId) && r.game.inGame && r.game.alive(myId)) p["game"] = enc(Game.serializer(), Logic.left(r, myId))
                 val t = now()
                 p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = "${r.nameOf(myId)} виходить з кімнати.", t = t, ch = Channel.SYS))
-                repo().patch(c, p)
+                repo.patch(c, p)
             }
         }
     }
 
+    /** Останній гравець зачиняє кімнату. Захищену може видалити лише власник, тож спершу стаємо ним. */
+    private suspend fun closeAsLast(repo: Repo, c: String, r: Room, id: String) {
+        if (r.secure && r.host != id) repo.patch(c, mapOf("host" to JsonPrimitive(id)))
+        repo.deleteRoom(c)
+    }
+
+    /** У захищеній кімнаті хід гри пише лише власник або ведучий; за решту, хто вийшов, це зробить пристрій власника. */
+    private fun canWriteGame(r: Room, id: String) = !r.secure || r.host == id || r.settings.human && r.narrator == id
+
     fun closeRoom() {
         val c = code ?: return
         if (room?.host != myId) return
+        val repo = repo()
         exit()
-        scope.launch { runCatching { repo().deleteRoom(c) } }
+        scope.launch { runCatching { repo.deleteRoom(c) } }
     }
 
     // ---------- Видалення моїх даних ----------
@@ -269,27 +316,33 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         confirmDelete = false
         if (busy) return
         val c = code ?: pf.load("room")
-        val id = myId
         exit()
         launchBusy {
             if (c != null) {
-                val r = repo().getRoom(c)
+                prepare(c)
+                val id = myId
+                val repo = repo()
+                // Не пускають — нас у цій захищеній кімнаті вже немає
+                val r = try { repo.getRoom(c) } catch (e: Denied) { if (key.isEmpty()) throw e else null }
                 if (r != null) {
                     val others = r.players.keys - id
-                    if (others.isEmpty()) repo().deleteRoom(c)
+                    if (others.isEmpty()) closeAsLast(repo, c, r, id)
                     else {
                         val p = mutableMapOf<String, JsonElement?>("players/$id" to null)
                         r.chat.filterValues { it.from == id }.keys.forEach { p["chat/$it"] = null }
                         if (r.host == id) p["host"] = JsonPrimitive(others.minBy { r.players[it]!!.joined })
-                        if (r.game.inGame && r.game.alive(id)) p["game"] = enc(Game.serializer(), Logic.left(r, id))
+                        if (canWriteGame(r, id) && r.game.inGame && r.game.alive(id)) p["game"] = enc(Game.serializer(), Logic.left(r, id))
                         val t = now()
                         p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = "Гравець вийшов і видалив свої дані.", t = t, ch = Channel.SYS))
-                        repo().patch(c, p)
+                        repo.patch(c, p)
                     }
                 }
             }
+            if (auth.uid.isNotEmpty()) auth.delete(Repo(server).config().key)
+            key = ""
             for (k in listOf("name", "room", "terms", "muted", "sound", "brightness")) pf.save(k, null)
-            myId = randomId().also { pf.save("id", it) }
+            deviceId = randomId().also { pf.save("id", it) }
+            myId = deviceId
             name = ""
             soundOn = true
             brightness = Brightness.LIGHT
@@ -369,6 +422,8 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
                         show(r)
                     } catch (e: Throwable) {
                         if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+                        // Захищену кімнату бачать лише її гравці: не пускають — отже, нас прибрали
+                        if (e is Denied && key.isNotEmpty()) { exit("Тебе прибрали з кімнати."); return@launch }
                         offline = true
                     }
                     delay(if (offline) 3000 else 1500)
@@ -433,6 +488,14 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         if (!r.game.inGame) advancedPhase = ""
         if (driver(r, t) != myId) return
         if (r.host != myId) repo().patch(c, mapOf("host" to JsonPrimitive(myId)))
+        // У захищеній кімнаті гравець не може сам записати, що покинув гру, — це робимо ми
+        if (r.secure && r.game.inGame) {
+            val gone = r.game.aliveIds.filter { it !in r.players }
+            if (gone.isNotEmpty()) {
+                writeGame(c, gone.fold(r) { x, id -> x.copy(game = Logic.left(x, id)) }.game)
+                return
+            }
+        }
         if (Logic.shouldAdvance(r, t) && advancedPhase != r.game.phase) {
             // Перед зміною фази беремо найсвіжішу кімнату, щоб не загубити чийсь хід останньої миті
             val fresh = repo().getRoom(c) ?: return
@@ -456,9 +519,10 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     /** Записати зміну й одразу показати її в себе. */
     private fun act(changes: Map<String, JsonElement?>, local: (Room) -> Room) {
         val c = code ?: return
+        val repo = repo()
         room = room?.let(local)
         scope.launch {
-            runCatching { repo().patch(c, changes) }.onFailure { error = "Не вдалося надіслати. Перевір інтернет." }
+            runCatching { repo.patch(c, changes) }.onFailure { error = "Не вдалося надіслати. Перевір інтернет." }
         }
     }
 
@@ -516,7 +580,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     suspend fun redeemCode(raw: String): String? {
         val c = raw.uppercase().filter { it.isLetterOrDigit() }
         if (c.length != PROMO_LEN) return "Код має складатися з $PROMO_LEN літер і цифр."
-        val res = runCatching { repo().redeem(c, myId) }.getOrElse { return "Не вдалося перевірити код. Перевір інтернет." }
+        val res = runCatching { Repo(server).redeem(c, deviceId) }.getOrElse { return "Не вдалося перевірити код. Перевір інтернет." }
         res.error?.let { return it }
         res.products.forEach { pf.save(codeKey(it), c) }
         codeOwned = codeOwned + res.products
@@ -606,7 +670,9 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         val link = pf.startRoom()
         if (link != null && name.isNotBlank()) join(link)
         else if (last != null) launchBusy(quiet = true) {
-            val r = repo().getRoom(last)
+            prepare(last)
+            // Не пускають — нас у цій захищеній кімнаті вже немає
+            val r = try { repo().getRoom(last) } catch (e: Denied) { if (key.isEmpty()) throw e else null }
             if (r != null && myId in r.players) enter(last) else pf.save("room", null)
         }
         checkUpdate()

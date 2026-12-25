@@ -21,10 +21,17 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
-class ServerError(msg: String) : Exception(msg)
+open class ServerError(msg: String) : Exception(msg)
+
+/** Сервер не пускає: ми не маємо права, наприклад не гравець цієї захищеної кімнати. */
+class Denied : ServerError("Сервер заборонив доступ. Перевір правила (Rules) у Firebase.")
+
+/** Спільні налаштування гри на сервері (config): чи створювати захищені кімнати й публічний ключ для входу. */
+@kotlinx.serialization.Serializable
+data class Config(val protect: Boolean = false, val key: String = "")
 
 /** Доступ до Firebase Realtime Database через REST API. */
-class Repo(rawBase: String) {
+class Repo(rawBase: String, private val token: (suspend (renew: Boolean) -> String)? = null) {
     val base: String = normalizeServer(rawBase)
 
     private fun url(path: String) = "$base/$path.json"
@@ -32,12 +39,31 @@ class Repo(rawBase: String) {
     /** Для запису: сервер не повертає записане назад — менше трафіку. */
     private fun writeUrl(path: String) = "${url(path)}?print=silent"
 
+    /** Запит від імені гравця, якщо кімната захищена. Не пускають — можливо, вхід застарів: оновлюємо його й пробуємо ще раз. */
+    private suspend fun <T> signed(url: String, block: suspend (String) -> T): T {
+        val t = token ?: return block(url)
+        val u = url + (if ('?' in url) "&" else "?") + "auth="
+        val used = t(false)
+        return try { block(u + used) } catch (e: Denied) {
+            val renewed = t(true)
+            if (renewed == used) throw e
+            block(u + renewed)
+        }
+    }
+
+    suspend fun config(): Config = try {
+        val body = check(http.get(url("config"))).trim()
+        if (body.isEmpty() || body == "null") Config() else json.decodeFromString(Config.serializer(), body)
+    } catch (e: Denied) { Config() }      // правила ще не знають про config
+
+    suspend fun isSecure(code: String): Boolean = check(http.get(url("rooms/$code/secure"))).trim() == "true"
+
     /**
      * Стежити за кімнатою: [onRoom] викликається одразу з усією кімнатою, а потім після кожної зміни
      * (null — кімнати немає). Сервер надсилає лише зміни. Працює, поки з'єднання живе; обрив — виняток.
      */
-    suspend fun watch(code: String, onAlive: () -> Unit, onRoom: suspend (Room?) -> Unit) {
-        http.prepareGet(url("rooms/$code")) {
+    suspend fun watch(code: String, onAlive: () -> Unit, onRoom: suspend (Room?) -> Unit) = signed(url("rooms/$code")) { address ->
+        http.prepareGet(address) {
             header("Accept", "text/event-stream")
             timeout {
                 requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
@@ -65,7 +91,7 @@ class Repo(rawBase: String) {
     private class Line(val text: String?)
 
     suspend fun getRoom(code: String): Room? {
-        val body = check(http.get(url("rooms/$code"))).trim()
+        val body = signed(url("rooms/$code")) { check(http.get(it)) }.trim()
         if (body.isEmpty() || body == "null") return null
         return json.decodeFromString(Room.serializer(), body)
     }
@@ -76,12 +102,12 @@ class Repo(rawBase: String) {
     /** Часткове оновлення: ключі — шляхи всередині кімнати ("game/votes/abc"), null — видалити. */
     suspend fun patch(code: String, changes: Map<String, JsonElement?>) {
         val body = JsonObject(changes.mapValues { it.value ?: JsonNull }).toString()
-        check(http.patch(writeUrl("rooms/$code")) { contentType(ContentType.Application.Json); setBody(body) })
+        signed(writeUrl("rooms/$code")) { check(http.patch(it) { contentType(ContentType.Application.Json); setBody(body) }) }
     }
 
     suspend fun putRoom(code: String, room: Room) {
         val body = json.encodeToString(Room.serializer(), room)
-        check(http.put(writeUrl("rooms/$code")) { contentType(ContentType.Application.Json); setBody(body) })
+        signed(writeUrl("rooms/$code")) { check(http.put(it) { contentType(ContentType.Application.Json); setBody(body) }) }
     }
 
     /** Результат промокоду: [error] — текст помилки для гравця, інакше [products] — що відкрито. */
@@ -111,14 +137,14 @@ class Repo(rawBase: String) {
     }
 
     suspend fun deleteRoom(code: String) {
-        check(http.delete(url("rooms/$code")))
+        signed(url("rooms/$code")) { check(http.delete(it)) }
     }
 
     private suspend fun check(r: HttpResponse): String {
         val text = r.bodyAsText()
+        if (r.status.value == 401 || r.status.value == 403) throw Denied()
         if (!r.status.isSuccess()) throw ServerError(
             when (r.status.value) {
-                401, 403 -> "Сервер заборонив доступ. Перевір правила (Rules) у Firebase."
                 404 -> "Сервер не знайдено. Перевір адресу бази."
                 else -> "Помилка сервера ${r.status.value}"
             }
