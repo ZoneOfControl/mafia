@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +62,13 @@ private fun channelColor(ch: String) = when (ch) {
     else -> Palette.gold
 }
 
+/**
+ * Який чат показати, коли фаза змінилася. Мафію, що саме пише своїм, не перемикаємо:
+ * інакше вона допише й надішле таємне в загальний чат.
+ */
+internal fun nextChannel(current: String, preferred: String, draft: String, canWrite: Boolean): String =
+    if (current == Channel.MAFIA && draft.isNotBlank() && canWrite) current else preferred
+
 @Composable
 fun Chat(vm: GameViewModel, r: Room) {
     val me = vm.myId
@@ -71,7 +79,10 @@ fun Chat(vm: GameViewModel, r: Room) {
         r.game.inGame && !r.game.alive(me) && r.narrator != me -> Channel.DEAD
         else -> Channel.ALL
     }
-    var ch by remember(preferred) { mutableStateOf(preferred) }
+    var ch by remember { mutableStateOf(preferred) }
+    // У кожного чату своя чернетка: набране для мафії не має опинитися в полі загального чату
+    val drafts = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(preferred) { ch = nextChannel(ch, preferred, drafts[ch].orEmpty(), r.writable(me, ch) == null) }
     if (ch !in channels) ch = Channel.ALL
 
     val msgs = r.chat.entries.sortedBy { it.key }
@@ -94,7 +105,7 @@ fun Chat(vm: GameViewModel, r: Room) {
                 Text("Повідомлень ще немає.", color = Palette.muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center)
             }
         }
-        ChatInput(vm, r, ch)
+        ChatInput(vm, r, ch, drafts[ch].orEmpty()) { drafts[ch] = it }
     }
 }
 
@@ -129,13 +140,12 @@ private fun Message(r: Room, m: Msg, me: String, hidden: Boolean, onToggleMute: 
 }
 
 @Composable
-private fun ChatInput(vm: GameViewModel, r: Room, ch: String) {
-    var text by remember { mutableStateOf("") }
+private fun ChatInput(vm: GameViewModel, r: Room, ch: String, text: String, onText: (String) -> Unit) {
     val blocked = r.writable(vm.myId, ch)
-    fun send() { if (blocked == null && text.isNotBlank()) { vm.send(text, ch); text = "" } }
+    fun send() { if (blocked == null && text.isNotBlank()) { vm.send(text, ch); onText("") } }
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
-            value = text, onValueChange = { text = it.take(500) },
+            value = text, onValueChange = { onText(it.take(500)) },
             modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) { send(); true } else false
             },

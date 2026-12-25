@@ -74,8 +74,8 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
     var rules by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         extra()
         Box {
@@ -131,7 +131,7 @@ fun TwoPane(r: Room, myId: String, mainTitle: String, main: @Composable () -> Un
 @Composable
 fun LobbyScreen(vm: GameViewModel, r: Room) {
     RoomFrame(header = {
-        RoomTopBar(vm, r, r.name, "Кімната ${vm.code} · ${r.players.size} гравців") {
+        RoomTopBar(vm, r, r.name, "Кімната ${vm.code} · ${playersText(r.players.size)}") {
             TextButton(vm::share) {
                 Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                 Text(vm.code ?: "", fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
@@ -321,7 +321,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
         SectionCard {
             SectionTitle("Налаштування")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Показувати роль вибулого", Modifier.weight(1f))
+                Text("Показувати роль вибулого", Modifier.weight(1f).padding(end = 12.dp))
                 Switch(s.openRoles, { vm.setSettings(s.copy(openRoles = it)) }, Modifier.semantics { contentDescription = "Показувати роль вибулого" }, enabled = host)
             }
             fun secs(v: Int) = if (v % 60 == 0) "${v / 60} хв" else if (v > 60) "${v / 60}:${(v % 60).toString().padStart(2, '0')}" else "$v с"
