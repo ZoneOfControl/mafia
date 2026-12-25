@@ -3,6 +3,7 @@ package ua.mafia.game
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 /** Сторона, за яку грає роль. */
@@ -71,14 +72,19 @@ const val NOBODY = "NOBODY"
 const val MIN_PLAYERS = 4
 const val MAX_PLAYERS = 20
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Player(
     val name: String = "",
     val joined: Long = 0,
     /** Останній «пульс» гравця: застосунок оновлює його кожні кілька секунд. */
     val seen: Long = 0,
+    /** Версія даних ([HIDDEN_V]): є лише в прихованих кімнатах, щоб старі версії гри туди не заходили. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val v: Int = 0,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Settings(
     /** Ведучий — людина (інакше веде застосунок). */
@@ -108,6 +114,12 @@ data class Settings(
     val daySec: Int = 120,
     val voteSec: Int = 30,
     val defenseSec: Int = 40,
+    /**
+     * Прохання власника до ведучого в прихованій кімнаті («start:3», «lobby:7»; число — Game.rev).
+     * Ролі роздає пристрій ведучого, щоб власник-гравець їх не дізнався.
+     */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val ask: String = "",
 )
 
 /** Нічна дія або голос гравця. phase — фаза, до якої вона належить (старі ігноруються). */
@@ -118,6 +130,7 @@ data class Action(
     val target2: String = "",
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Game(
     val state: String = State.LOBBY,
@@ -148,6 +161,12 @@ data class Game(
     /** Публічний журнал: ключ (для сортування) → текст. */
     val log: Map<String, String> = emptyMap(),
     val winner: String = "",
+    /** Номер запису гри; є лише в прихованих кімнатах (див. Hidden). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val rev: Int = 0,
+    /** Шерифа вже немає. Заповнено, коли ролі інших невідомі; інакше видно з ролей. */
+    @Transient
+    val sheriffOut: Boolean? = null,
 ) {
     fun role(id: String): Role? = roles[id]?.let { r -> Role.entries.firstOrNull { it.name == r } }
     fun alive(id: String) = id in roles && id !in dead
@@ -156,7 +175,7 @@ data class Game(
     fun actOf(id: String): NightAct {
         val r = role(id) ?: return NightAct.NONE
         return when (r) {
-            Role.SERGEANT -> if (aliveIds.none { role(it) == Role.SHERIFF }) NightAct.CHECK_MAFIA else NightAct.NONE
+            Role.SERGEANT -> if (sheriffOut ?: aliveIds.none { role(it) == Role.SHERIFF }) NightAct.CHECK_MAFIA else NightAct.NONE
             Role.KAMIKAZE -> if (blastUsed) NightAct.NONE else NightAct.BLAST
             else -> r.act
         }
@@ -192,6 +211,9 @@ data class Room(
      */
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val secure: Boolean = false,
+    /** Прихована кімната: захищена, а ролі, нічні дії й таємні чати лежать окремо (див. Hidden). */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val hidden: Boolean = false,
 ) {
     fun nameOf(id: String) = players[id]?.name?.ifBlank { null } ?: "Гравець"
     val narrator get() = if (settings.human) settings.narratorId.takeIf { it in players } ?: host else ""

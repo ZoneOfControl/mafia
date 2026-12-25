@@ -10,6 +10,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import kotlin.random.Random
 
 /** Стан застосунку і всі дії гравця. Спільний для Android, Mac і вебу. */
@@ -56,16 +57,22 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     /** Публічний ключ входу; порожньо — кімната звичайна, вхід не потрібен. */
     private var key = ""
 
+    /** Кімната прихована: ролі, нічні дії й таємні чати лежать окремо (див. Hidden). */
+    private var hidden = false
+    /** Прихована кімната: відкрита частина, як її надіслав сервер, і та таємна, яку мені дозволено знати. */
+    private var open: Room? = null
+    private var side = Secrets()
+
     private fun repo() = signed(key)
     private fun signed(k: String) = if (k.isEmpty()) Repo(server) else Repo(server) { renew -> auth.token(k, renew) }
 
     /** Налаштуватись на кімнату: у захищену входимо під id входу. */
     private suspend fun prepare(c: String) {
-        key = ""; myId = deviceId
+        key = ""; myId = deviceId; hidden = false
         if (!Repo(server).isSecure(c)) return
         val k = Repo(server).config().key.ifEmpty { throw ServerError("Онови гру, щоб зайти в цю кімнату.") }
         auth.token(k)
-        key = k; myId = auth.uid
+        key = k; myId = auth.uid; hidden = Repo(server).isHidden(c)
     }
 
     fun updateName(v: String) { name = v.take(20); pf.save("name", name.trim().ifEmpty { null }) }
@@ -182,7 +189,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         }
     }
 
-    private fun me(t: Long = now()) = Player(name = name.trim(), joined = t, seen = t)
+    private fun me(t: Long = now()) = Player(name = name.trim(), joined = t, seen = t, v = if (hidden) HIDDEN_V else 0)
 
     fun create() {
         if (!checkInput()) return
@@ -196,13 +203,14 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
             val secure = cfg.protect && cfg.key.isNotEmpty() && runCatching { auth.token(cfg.key) }.isSuccess
             key = if (secure) cfg.key else ""
             myId = if (secure) auth.uid else deviceId
+            hidden = secure && cfg.hide
             val t = now()
             repo().putRoom(c, Room(
                 name = RoomNames.random(), host = myId, created = t,
                 players = mapOf(myId to me(t)),
                 settings = Settings(narratorId = myId, theme = Look.random(ownsThemes).key),
                 chat = mapOf(msgKey(t) to Msg(text = "Кімнату створено. Поділись кодом $c з друзями.", t = t, ch = Channel.SYS)),
-                secure = secure,
+                secure = secure, hidden = hidden,
             ))
             pf.track("room_create")
             enter(c)
@@ -248,7 +256,8 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         code = c
         joinCode = c
         pf.save("room", c)
-        room = repo().getRoom(c)
+        open = null; side = Secrets()
+        room = repo().getRoom(c)?.let { if (it.hidden) reveal(c, it) else it }
         startPolling()
     }
 
@@ -256,6 +265,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         poll?.cancel(); poll = null
         code = null; room = null
         key = ""; myId = deviceId
+        hidden = false; open = null; side = Secrets()
         pf.save("room", null)
         advancedPhase = ""
         if (msg != null) toast = msg
@@ -286,18 +296,22 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     /** Останній гравець зачиняє кімнату. Захищену може видалити лише власник, тож спершу стаємо ним. */
     private suspend fun closeAsLast(repo: Repo, c: String, r: Room, id: String) {
         if (r.secure && r.host != id) repo.patch(c, mapOf("host" to JsonPrimitive(id)))
-        repo.deleteRoom(c)
+        repo.deleteRoom(c, r.hidden)
     }
 
-    /** У захищеній кімнаті хід гри пише лише власник або ведучий; за решту, хто вийшов, це зробить пристрій власника. */
-    private fun canWriteGame(r: Room, id: String) = !r.secure || r.host == id || r.settings.human && r.narrator == id
+    /**
+     * У захищеній кімнаті хід гри пише лише власник або ведучий; за решту, хто вийшов, це зробить пристрій власника.
+     * У прихованій — завжди той, хто веде гру далі: лише він знає всі ролі.
+     */
+    private fun canWriteGame(r: Room, id: String) = !r.secure || !r.hidden && (r.host == id || r.settings.human && r.narrator == id)
 
     fun closeRoom() {
         val c = code ?: return
         if (room?.host != myId) return
         val repo = repo()
+        val hidden = hidden
         exit()
-        scope.launch { runCatching { repo.deleteRoom(c) } }
+        scope.launch { runCatching { repo.deleteRoom(c, hidden) } }
     }
 
     // ---------- Видалення моїх даних ----------
@@ -323,13 +337,18 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
                 val id = myId
                 val repo = repo()
                 // Не пускають — нас у цій захищеній кімнаті вже немає
-                val r = try { repo.getRoom(c) } catch (e: Denied) { if (key.isEmpty()) throw e else null }
+                val r = try {
+                    repo.getRoom(c)?.let { if (it.hidden) Hidden.merge(it, repo.secrets(c, it, id), id) else it }
+                } catch (e: Denied) { if (key.isEmpty()) throw e else null }
                 if (r != null) {
                     val others = r.players.keys - id
                     if (others.isEmpty()) closeAsLast(repo, c, r, id)
                     else {
                         val p = mutableMapOf<String, JsonElement?>("players/$id" to null)
-                        r.chat.filterValues { it.from == id }.keys.forEach { p["chat/$it"] = null }
+                        val (secret, public) = r.chat.filterValues { it.from == id }.entries
+                            .partition { r.hidden && it.value.ch in listOf(Channel.MAFIA, Channel.DEAD) }
+                        if (secret.isNotEmpty()) repo.patchAll(secret.associate { (k, m) -> Hidden.chatPath(c, m.ch, k) to null })
+                        public.forEach { p["chat/${it.key}"] = null }
                         if (r.host == id) p["host"] = JsonPrimitive(others.minBy { r.players[it]!!.joined })
                         if (canWriteGame(r, id) && r.game.inGame && r.game.alive(id)) p["game"] = enc(Game.serializer(), Logic.left(r, id))
                         val t = now()
@@ -339,7 +358,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
                 }
             }
             if (auth.uid.isNotEmpty()) auth.delete(Repo(server).config().key)
-            key = ""
+            key = ""; hidden = false
             for (k in listOf("name", "room", "terms", "muted", "sound", "brightness")) pf.save(k, null)
             deviceId = randomId().also { pf.save("id", it) }
             myId = deviceId
@@ -392,6 +411,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         poll?.cancel()
         val c = code ?: return
         poll = scope.launch {
+            sideScope = this; sideJob = null; sidePath = null
             launch {
                 while (isActive) {
                     val r = room
@@ -433,12 +453,93 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     }
 
     /** Новий стан кімнати із сервера. */
-    private fun show(r: Room?) {
+    private suspend fun show(r: Room?) {
         offline = false
         if (r == null) { exit("Кімнату закрито."); return }
         if (myId !in r.players) { exit("Тебе прибрали з кімнати."); return }
-        onRoom(r)
+        if (!r.hidden) { onRoom(r); return }
+        val c = code ?: return
+        val full = reveal(c, r)
+        if (code != c) return      // поки чекали відповіді, вийшли з кімнати
+        followSide(c, r)
+        onRoom(full)
     }
+
+    // ---------- Прихована кімната ----------
+
+    private var sideScope: CoroutineScope? = null
+    private var sideJob: Job? = null
+    private var sidePath: String? = null
+
+    /** Відкрита частина [r] разом із таємною, яку мені дозволено знати. Таємну дозавантажує, якщо вона застаріла. */
+    private suspend fun reveal(c: String, r: Room): Room {
+        open = r
+        val rev = when (Hidden.access(r, side, myId)) {
+            Hidden.Access.NONE -> { if (!r.game.inGame) side = Secrets(); return r }
+            Hidden.Access.ALL -> side.state?.rev
+            else -> side.view[myId]?.rev
+        }
+        if (rev == null || rev < r.game.rev) {
+            // Не пускають — права щойно змінилися; наступна зміна кімнати все виправить
+            try { side = repo().secrets(c, r, myId) } catch (e: Denied) { }
+        }
+        return Hidden.merge(r, side, myId)
+    }
+
+    /** Стежити за таємною частиною: усією (хто веде гру й вибулі) або мафійською. Мирним досить [reveal]. */
+    private fun followSide(c: String, r: Room) {
+        val access = Hidden.access(r, side, myId)
+        val path = when (access) {
+            Hidden.Access.ALL -> "secrets/$c"
+            Hidden.Access.TEAM -> "secrets/$c/team"
+            else -> null
+        }
+        if (path == sidePath) return
+        sideJob?.cancel()
+        sidePath = path
+        if (path == null) return
+        sideJob = if (access == Hidden.Access.ALL) follow(path, Secrets.serializer()) { it ?: Secrets() }
+        else follow(path, TeamBox.serializer()) { side.copy(team = it ?: TeamBox()) }
+    }
+
+    private fun <V> follow(path: String, type: kotlinx.serialization.KSerializer<V>, put: (V?) -> Secrets): Job? = sideScope?.launch {
+        fun got(v: V?) {
+            if (sidePath != path) return
+            side = put(v)
+            open?.let { onRoom(Hidden.merge(it, side, myId)) }
+        }
+        while (isActive) {
+            try { repo().watchAt(path, type, {}) { got(it) } } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+            }
+            // Потік обірвався або недоступний: питаємо раз і пробуємо знову
+            try { got(repo().getAt(path, type)) } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+            }
+            delay(2000)
+        }
+    }
+
+    /** Найсвіжіша кімната з усіма ходами. null — її немає або таємна частина ще не збігається з відкритою. */
+    private suspend fun latest(c: String): Room? {
+        val r = repo().getRoom(c) ?: return null
+        if (!r.hidden) return r
+        val s = repo().secrets(c, r, myId)
+        return if (Hidden.synced(r, s)) Hidden.merge(r, s, myId) else null
+    }
+
+    /** Чи можу я зараз змінювати гру: у прихованій кімнаті — лише коли веду її й знаю всі ролі. */
+    private fun canDrive(r: Room) = !r.hidden || Hidden.boss(r) == myId && Hidden.synced(r, side)
+
+    /** Власник просить ведучого почати партію або повернути всіх у лобі (Settings.ask). */
+    private suspend fun answer(c: String, r: Room) {
+        when (r.settings.ask) {
+            "start:${r.game.rev}" -> if (r.game.inLobby && Logic.startError(r) == null) writeGame(c, Logic.start(r, now()))
+            "lobby:${r.game.rev}" -> if (r.game.state == State.OVER) writeGame(c, fresh())
+        }
+    }
+
+    private fun fresh() = Game(news = "Нова партія! Власник кімнати налаштовує ролі.")
 
     private fun onRoom(r: Room) {
         val old = room
@@ -486,8 +587,16 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private suspend fun tick(c: String, r: Room) {
         val t = now()
         if (!r.game.inGame) advancedPhase = ""
-        if (driver(r, t) != myId) return
-        if (r.host != myId) repo().patch(c, mapOf("host" to JsonPrimitive(myId)))
+        val driver = driver(r, t) == myId
+        if (!driver && !r.hidden) return
+        if (driver && r.host != myId) {
+            repo().patch(c, mapOf("host" to JsonPrimitive(myId)))
+            if (r.hidden) return       // таємну частину віддадуть, щойно побачимо себе власником
+        }
+        if (r.hidden) {
+            if (!canDrive(r)) return
+            answer(c, r)
+        }
         // У захищеній кімнаті гравець не може сам записати, що покинув гру, — це робимо ми
         if (r.secure && r.game.inGame) {
             val gone = r.game.aliveIds.filter { it !in r.players }
@@ -498,7 +607,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         }
         if (Logic.shouldAdvance(r, t) && advancedPhase != r.game.phase) {
             // Перед зміною фази беремо найсвіжішу кімнату, щоб не загубити чийсь хід останньої миті
-            val fresh = repo().getRoom(c) ?: return
+            val fresh = latest(c) ?: return
             if (fresh.game.phase != r.game.phase || !Logic.shouldAdvance(fresh, t)) return
             advancedPhase = fresh.game.phase
             try { writeGame(c, Logic.advance(fresh, t)) } catch (e: Throwable) { advancedPhase = ""; throw e }
@@ -507,6 +616,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
 
     private suspend fun writeGame(c: String, g: Game, extra: Map<String, JsonElement?> = emptyMap()) {
         val t = now()
+        if (hidden) { writeHidden(c, g, t); return }
         val p = mutableMapOf<String, JsonElement?>("game" to enc(Game.serializer(), g))
         if (g.news.isNotBlank() && g.news != room?.game?.news) {
             p["chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = g.news, t = t, ch = Channel.SYS))
@@ -516,13 +626,44 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         room = room?.copy(game = g)
     }
 
-    /** Записати зміну й одразу показати її в себе. */
-    private fun act(changes: Map<String, JsonElement?>, local: (Room) -> Room) {
+    /** Те саме для прихованої кімнати: відкрита частина — усім, таємна — окремо, одним записом. */
+    private suspend fun writeHidden(c: String, game: Game, t: Long) {
+        val r = room ?: return
+        val g = game.copy(rev = r.game.rev + 1)
+        val public = Hidden.open(r, g)
+        val p = mutableMapOf<String, JsonElement?>("rooms/$c/game" to enc(Game.serializer(), public))
+        if (g.news.isNotBlank() && g.news != r.game.news) {
+            p["rooms/$c/chat/${msgKey(t)}"] = enc(Msg.serializer(), Msg(text = g.news, t = t, ch = Channel.SYS))
+        }
+        val now = Secrets(state = Hidden.truth(g), view = Hidden.views(r, g))
+        val samePhase = r.game.phase == g.phase
+        when {
+            !g.inGame -> p["secrets/$c"] = null
+            !r.game.inGame -> p["secrets/$c"] = enc(Secrets.serializer(), now)
+            else -> {
+                p["secrets/$c/state"] = enc(Truth.serializer(), now.state!!)
+                p["secrets/$c/view"] = json.encodeToJsonElement(Secrets.serializer(), now).jsonObject["view"]
+                if (!samePhase) { p["secrets/$c/night"] = null; p["secrets/$c/team/night"] = null }
+            }
+        }
+        repo().patchAll(p)
+        open = (open ?: r).copy(game = public)
+        side = when {
+            !g.inGame -> Secrets()
+            !r.game.inGame -> now
+            samePhase -> side.copy(state = now.state, view = now.view)
+            else -> side.copy(state = now.state, view = now.view, night = emptyMap(), team = side.team.copy(night = emptyMap()))
+        }
+        room = r.copy(game = g)
+    }
+
+    /** Записати зміну й одразу показати її в себе. [all] — шляхи від кореня бази, а не кімнати. */
+    private fun act(changes: Map<String, JsonElement?>, all: Boolean = false, local: (Room) -> Room) {
         val c = code ?: return
         val repo = repo()
         room = room?.let(local)
         scope.launch {
-            runCatching { repo.patch(c, changes) }.onFailure { error = "Не вдалося надіслати. Перевір інтернет." }
+            runCatching { if (all) repo.patchAll(changes) else repo.patch(c, changes) }.onFailure { error = "Не вдалося надіслати. Перевір інтернет." }
         }
     }
 
@@ -532,7 +673,10 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         val g = room?.game ?: return
         if (g.state != State.NIGHT || !g.alive(myId)) return
         val a = Action(g.phase, target, target2)
-        act(mapOf("game/night/$myId" to enc(Action.serializer(), a))) { it.copy(game = it.game.copy(night = it.game.night + (myId to a))) }
+        val mafia = g.role(myId)?.isMafia == true
+        if (hidden) side = if (mafia) side.copy(team = side.team.copy(night = side.team.night + (myId to a))) else side.copy(night = side.night + (myId to a))
+        val path = if (!hidden) "game/night/$myId" else "secrets/$code/" + (if (mafia) "team/" else "") + "night/$myId"
+        act(mapOf(path to enc(Action.serializer(), a)), all = hidden) { it.copy(game = it.game.copy(night = it.game.night + (myId to a))) }
     }
 
     fun vote(target: String) {
@@ -553,7 +697,9 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         val t = now()
         val m = Msg(from = myId, name = name.trim(), text = tx, t = t, ch = ch)
         val k = msgKey(t)
-        act(mapOf("chat/$k" to enc(Msg.serializer(), m))) { it.copy(chat = it.chat + (k to m)) }
+        if (hidden && ch == Channel.MAFIA) side = side.copy(team = side.team.copy(chat = side.team.chat + (k to m)))
+        if (hidden && ch == Channel.DEAD) side = side.copy(grave = side.grave + (k to m))
+        act(mapOf((if (hidden) Hidden.chatPath(code ?: return, ch, k) else "chat/$k") to enc(Msg.serializer(), m)), all = hidden) { it.copy(chat = it.chat + (k to m)) }
     }
 
     // ---------- Власник кімнати / ведучий ----------
@@ -599,7 +745,8 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         if (s.theme != cur?.theme && Look.of(s.theme).paid && !ownsThemes) return
         val newPaid = Logic.roleList(s, 0).filter { it.paid } - Logic.roleList(cur ?: Settings(), 0).toSet()
         if (newPaid.isNotEmpty() && !ownsRoles) { locked(ROLES_PRODUCT); return }
-        act(mapOf("settings" to enc(Settings.serializer(), s))) { it.copy(settings = s) }
+        val new = s.copy(ask = "")
+        act(mapOf("settings" to enc(Settings.serializer(), new))) { it.copy(settings = new) }
     }
 
     /** Натиснули на платну тему без покупки. */
@@ -630,6 +777,12 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
             val t = now()
             // Фіксуємо ролі, якими реально граємо, і чистимо чат перед партією
             val s = Logic.effective(r)
+            // Ролі роздає ведучий: власник, який грає, не має їх знати
+            if (r.hidden && Hidden.boss(r) != myId) {
+                ask(c, s, "start:${r.game.rev}")
+                toast = "Ведучий роздає ролі…"
+                return@launchBusy
+            }
             val g = Logic.start(r.copy(settings = s), t)
             repo().patch(c, mapOf("settings" to enc(Settings.serializer(), s), "chat" to null))
             room = r.copy(settings = s, chat = emptyMap())
@@ -642,7 +795,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     fun next() {
         val r = room ?: return
         val c = code ?: return
-        if (!isNarrator || !r.game.inGame) return
+        if (!isNarrator || !r.game.inGame || !canDrive(r)) return
         launchBusy {
             advancedPhase = r.game.phase
             writeGame(c, Logic.advance(r, now()))
@@ -652,14 +805,27 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     fun toggleDead(id: String) {
         val r = room ?: return
         val c = code ?: return
-        if (!isNarrator || !r.game.inGame) return
+        if (!isNarrator || !r.game.inGame || !canDrive(r)) return
         launchBusy { writeGame(c, Logic.toggleDead(r, id)) }
     }
 
     fun newGame() {
         val c = code ?: return
         if (!isHost) return
-        launchBusy { writeGame(c, Game(news = "Нова партія! Власник кімнати налаштовує ролі.")) }
+        val r = room ?: return
+        launchBusy {
+            if (r.hidden && Hidden.boss(r) != myId) ask(c, r.settings, "lobby:${r.game.rev}")
+            else writeGame(c, fresh())
+        }
+    }
+
+    /** Попросити ведучого про зміну гри, якої сам власник у прихованій кімнаті не робить. */
+    private suspend fun ask(c: String, settings: Settings, what: String) {
+        val s = settings.copy(ask = what)
+        val p = mutableMapOf<String, JsonElement?>("settings" to enc(Settings.serializer(), s))
+        if (what.startsWith("start")) p["chat"] = null
+        repo().patch(c, p)
+        room = room?.copy(settings = s)
     }
 
     // Стоїть останнім: вхід за посиланням стартує одразу, і всі поля вище вже мають бути готові

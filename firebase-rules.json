@@ -10,6 +10,7 @@
         ".validate": "$code.matches(/^[0-9]{5}$/) && newData.hasChildren(['host', 'created'])",
         "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
         "secure": { ".read": true, ".validate": "newData.isBoolean()" },
+        "hidden": { ".read": true, ".validate": "newData.isBoolean() && (newData.val() !== true || newData.parent().child('secure').val() === true)" },
         "host": {
           ".write": "auth != null && (data.val() === auth.uid || (newData.val() === auth.uid && root.child('rooms').child($code).child('players').child(auth.uid).exists() && (!root.child('rooms').child($code).child('players').child(data.val()).exists() || root.child('rooms').child($code).child('players').child(data.val()).child('seen').val() < now - 20000)))",
           ".validate": "newData.isString() && newData.val().length <= 32"
@@ -17,20 +18,21 @@
         "created": { ".read": true, ".validate": "newData.isNumber()" },
         "players": {
           "$id": {
-            ".write": "auth != null && ($id === auth.uid || (root.child('rooms').child($code).child('host').val() === auth.uid && !newData.exists()))",
-            ".validate": "$id.length <= 32 && newData.hasChildren(['name', 'joined'])",
+            ".write": "auth != null && ($id === auth.uid || (root.child('rooms').child($code).child('host').val() === auth.uid && !newData.exists() && !(root.child('rooms').child($code).child('hidden').val() === true && (root.child('rooms').child($code).child('game/state').exists() && !root.child('rooms').child($code).child('game/state').val().matches(/^(lobby|over)$/)))))",
+            ".validate": "$id.length <= 32 && newData.hasChildren(['name', 'joined']) && (newData.parent().parent().child('hidden').val() !== true || newData.child('v').val() >= 2)",
             "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
             "joined": { ".validate": "newData.isNumber()" },
             "seen": { ".validate": "newData.isNumber()" },
+            "v": { ".validate": "newData.isNumber()" },
             "$other": { ".validate": false }
           }
         },
         "settings": {
-          ".write": "auth != null && root.child('rooms').child($code).child('host').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms').child($code).child('host').val() === auth.uid && (!(root.child('rooms').child($code).child('hidden').val() === true && (root.child('rooms').child($code).child('game/state').exists() && !root.child('rooms').child($code).child('game/state').val().matches(/^(lobby|over)$/))) || (newData.child('human').val() === data.child('human').val() && newData.child('narratorId').val() === data.child('narratorId').val()))",
           "$key": { ".validate": "$key.length <= 32 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 32))" }
         },
         "game": {
-          ".write": "auth != null && (root.child('rooms').child($code).child('host').val() === auth.uid || root.child('rooms').child($code).child('settings/human').val() === true && root.child('rooms').child($code).child('settings/narratorId').val() === auth.uid)",
+          ".write": "auth != null && (root.child('rooms').child($code).child('hidden').val() === true ? (root.child('rooms').child($code).child('players').child(auth.uid).exists() && ((root.child('rooms').child($code).child('settings/human').val() === true && root.child('rooms').child($code).child('settings/narratorId').val() !== '' && root.child('rooms').child($code).child('players').child(root.child('rooms').child($code).child('settings/narratorId').val()).exists()) ? root.child('rooms').child($code).child('settings/narratorId').val() === auth.uid : root.child('rooms').child($code).child('host').val() === auth.uid)) : (root.child('rooms').child($code).child('host').val() === auth.uid || root.child('rooms').child($code).child('settings/human').val() === true && root.child('rooms').child($code).child('settings/narratorId').val() === auth.uid))",
           "roles": { "$id": { ".validate": "$id.length <= 32 && newData.isString() && newData.val().length <= 32" } },
           "dead": { "$id": { ".validate": "$id.length <= 32 && newData.isNumber()" } },
           "night": {
@@ -68,6 +70,69 @@
             "text": { ".validate": "newData.isString() && newData.val().length <= 3000" },
             "t": { ".validate": "newData.isNumber()" },
             "ch": { ".validate": "newData.isString() && newData.val().matches(/^(all|mafia|dead|sys)$/)" },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "secrets": {
+      "$code": {
+        ".read": "auth != null && root.child('rooms').child($code).child('hidden').val() === true && ((root.child('rooms').child($code).child('players').child(auth.uid).exists() && ((root.child('rooms').child($code).child('settings/human').val() === true && root.child('rooms').child($code).child('settings/narratorId').val() !== '' && root.child('rooms').child($code).child('players').child(root.child('rooms').child($code).child('settings/narratorId').val()).exists()) ? root.child('rooms').child($code).child('settings/narratorId').val() === auth.uid : root.child('rooms').child($code).child('host').val() === auth.uid)) || (root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('game/roles').child(auth.uid).exists() && root.child('rooms').child($code).child('game/dead').child(auth.uid).exists()))",
+        ".write": "auth != null && (root.child('rooms').child($code).child('hidden').val() === true && (root.child('rooms').child($code).child('players').child(auth.uid).exists() && ((root.child('rooms').child($code).child('settings/human').val() === true && root.child('rooms').child($code).child('settings/narratorId').val() !== '' && root.child('rooms').child($code).child('players').child(root.child('rooms').child($code).child('settings/narratorId').val()).exists()) ? root.child('rooms').child($code).child('settings/narratorId').val() === auth.uid : root.child('rooms').child($code).child('host').val() === auth.uid)) || root.child('rooms').child($code).child('hidden').val() === true && root.child('rooms').child($code).child('host').val() === auth.uid && !newData.exists())",
+        ".validate": "$code.matches(/^[0-9]{5}$/)",
+        "state": {
+          "roles": { "$who": { ".validate": "$who.length <= 32 && newData.isString() && newData.val().length <= 32" } },
+          "notes": { "$id": { ".validate": "$id.length <= 32", "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 1000" } } },
+          "$field": { ".validate": "$field.length <= 32 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 32))" }
+        },
+        "view": {
+          "$id": {
+            ".read": "auth != null && $id === auth.uid",
+            ".validate": "$id.length <= 32",
+            "roles": { "$who": { ".validate": "$who.length <= 32 && newData.isString() && newData.val().length <= 32" } },
+            "notes": { "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 1000" } },
+            "$field": { ".validate": "$field.length <= 32 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 32))" }
+          }
+        },
+        "night": {
+          "$id": {
+            ".read": "auth != null && $id === auth.uid",
+            ".write": "auth != null && $id === auth.uid && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('game/roles').child(auth.uid).exists() && !root.child('rooms').child($code).child('game/dead').child(auth.uid).exists()",
+            ".validate": "$id.length <= 32", "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 32" }
+          }
+        },
+        "team": {
+          ".read": "auth != null && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('secrets').child($code).child('view').child(auth.uid).child('mafia').val() === true",
+          "night": {
+            "$id": {
+              ".write": "auth != null && $id === auth.uid && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('game/roles').child(auth.uid).exists() && !root.child('rooms').child($code).child('game/dead').child(auth.uid).exists() && root.child('secrets').child($code).child('view').child(auth.uid).child('mafia').val() === true",
+              ".validate": "$id.length <= 32", "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 32" }
+            }
+          },
+          "chat": {
+            "$msg": {
+            ".write": "auth != null && (newData.exists() ? (!data.exists() && newData.child('from').val() === auth.uid && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('game/roles').child(auth.uid).exists() && !root.child('rooms').child($code).child('game/dead').child(auth.uid).exists() && root.child('secrets').child($code).child('view').child(auth.uid).child('mafia').val() === true) : data.child('from').val() === auth.uid)",
+            ".validate": "$msg.length <= 40 && newData.hasChildren(['from', 'text', 't', 'ch'])",
+            "from": { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "text": { ".validate": "newData.isString() && newData.val().length <= 3000" },
+            "t": { ".validate": "newData.isNumber()" },
+            "ch": { ".validate": "newData.val() === 'mafia'" },
+            "$other": { ".validate": false }
+          }
+          },
+          "$other": { ".validate": false }
+        },
+        "grave": {
+          "$msg": {
+            ".write": "auth != null && (newData.exists() ? (!data.exists() && newData.child('from').val() === auth.uid && root.child('rooms').child($code).child('players').child(auth.uid).exists() && root.child('rooms').child($code).child('game/roles').child(auth.uid).exists() && root.child('rooms').child($code).child('game/dead').child(auth.uid).exists()) : data.child('from').val() === auth.uid)",
+            ".validate": "$msg.length <= 40 && newData.hasChildren(['from', 'text', 't', 'ch'])",
+            "from": { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "text": { ".validate": "newData.isString() && newData.val().length <= 3000" },
+            "t": { ".validate": "newData.isNumber()" },
+            "ch": { ".validate": "newData.val() === 'dead'" },
             "$other": { ".validate": false }
           }
         },

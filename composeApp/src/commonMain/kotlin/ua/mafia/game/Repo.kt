@@ -17,6 +17,7 @@ import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.withTimeoutOrNull
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -26,9 +27,9 @@ open class ServerError(msg: String) : Exception(msg)
 /** Сервер не пускає: ми не маємо права, наприклад не гравець цієї захищеної кімнати. */
 class Denied : ServerError("Сервер заборонив доступ. Перевір правила (Rules) у Firebase.")
 
-/** Спільні налаштування гри на сервері (config): чи створювати захищені кімнати й публічний ключ для входу. */
+/** Спільні налаштування гри на сервері (config): чи створювати захищені кімнати, чи ховати в них ролі й публічний ключ для входу. */
 @kotlinx.serialization.Serializable
-data class Config(val protect: Boolean = false, val key: String = "")
+data class Config(val protect: Boolean = false, val hide: Boolean = false, val key: String = "")
 
 /** Доступ до Firebase Realtime Database через REST API. */
 class Repo(rawBase: String, private val token: (suspend (renew: Boolean) -> String)? = null) {
@@ -58,11 +59,18 @@ class Repo(rawBase: String, private val token: (suspend (renew: Boolean) -> Stri
 
     suspend fun isSecure(code: String): Boolean = check(http.get(url("rooms/$code/secure"))).trim() == "true"
 
+    /** Чи прихована кімната. Старі правила бази про це поле не знають і не пускають — тоді й кімнат таких немає. */
+    suspend fun isHidden(code: String): Boolean =
+        try { check(http.get(url("rooms/$code/hidden"))).trim() == "true" } catch (e: Denied) { false }
+
+    suspend fun watch(code: String, onAlive: () -> Unit, onRoom: suspend (Room?) -> Unit) =
+        watchAt("rooms/$code", Room.serializer(), onAlive, onRoom)
+
     /**
-     * Стежити за кімнатою: [onRoom] викликається одразу з усією кімнатою, а потім після кожної зміни
-     * (null — кімнати немає). Сервер надсилає лише зміни. Працює, поки з'єднання живе; обрив — виняток.
+     * Стежити за вузлом бази: [onValue] викликається одразу з усім вмістом, а потім після кожної зміни
+     * (null — вузла немає). Сервер надсилає лише зміни. Працює, поки з'єднання живе; обрив — виняток.
      */
-    suspend fun watch(code: String, onAlive: () -> Unit, onRoom: suspend (Room?) -> Unit) = signed(url("rooms/$code")) { address ->
+    suspend fun <V> watchAt(path: String, type: KSerializer<V>, onAlive: () -> Unit, onValue: suspend (V?) -> Unit) = signed(url(path)) { address ->
         http.prepareGet(address) {
             header("Accept", "text/event-stream")
             timeout {
@@ -83,26 +91,51 @@ class Repo(rawBase: String, private val token: (suspend (renew: Boolean) -> Stri
                 if (e.first == "cancel" || e.first == "auth_revoked") throw ServerError("Сервер закрив доступ до кімнати.")
                 first = false
                 onAlive()
-                if (tree.apply(e.first, e.second)) onRoom(tree.room())
+                if (tree.apply(e.first, e.second)) onValue(tree.value(type))
             }
         }
     }
 
     private class Line(val text: String?)
 
-    suspend fun getRoom(code: String): Room? {
-        val body = signed(url("rooms/$code")) { check(http.get(it)) }.trim()
+    suspend fun getRoom(code: String): Room? = getAt("rooms/$code", Room.serializer())
+
+    suspend fun <V> getAt(path: String, type: KSerializer<V>): V? {
+        val body = signed(url(path)) { check(http.get(it)) }.trim()
         if (body.isEmpty() || body == "null") return null
-        return json.decodeFromString(Room.serializer(), body)
+        return json.decodeFromString(type, body)
+    }
+
+    /**
+     * Таємна частина кімнати [r], яку дозволено читати гравцеві [me] (решта — порожня).
+     * Відкрита й таємна частини пишуться одним запитом, тож тут вона не старша за [r].
+     */
+    suspend fun secrets(code: String, r: Room, me: String): Secrets {
+        val at = "secrets/$code"
+        return when (Hidden.access(r, Secrets(), me)) {
+            Hidden.Access.NONE -> Secrets()
+            Hidden.Access.ALL -> getAt(at, Secrets.serializer()) ?: Secrets()
+            else -> {
+                val v = getAt("$at/view/$me", View.serializer()) ?: return Secrets()
+                val own = Secrets(view = mapOf(me to v))
+                if (v.mafia) own.copy(team = getAt("$at/team", TeamBox.serializer()) ?: TeamBox())
+                else own.copy(night = getAt("$at/night/$me", Action.serializer())?.let { mapOf(me to it) }.orEmpty())
+            }
+        }
     }
 
     suspend fun exists(code: String): Boolean =
         check(http.get(url("rooms/$code/created"))).trim().let { it.isNotEmpty() && it != "null" }
 
     /** Часткове оновлення: ключі — шляхи всередині кімнати ("game/votes/abc"), null — видалити. */
-    suspend fun patch(code: String, changes: Map<String, JsonElement?>) {
+    suspend fun patch(code: String, changes: Map<String, JsonElement?>) = patchAt("rooms/$code", changes)
+
+    /** Те саме від кореня бази: змінює відкриту й таємну частини кімнати разом — або все, або нічого. */
+    suspend fun patchAll(changes: Map<String, JsonElement?>) = patchAt("", changes)
+
+    private suspend fun patchAt(path: String, changes: Map<String, JsonElement?>) {
         val body = JsonObject(changes.mapValues { it.value ?: JsonNull }).toString()
-        signed(writeUrl("rooms/$code")) { check(http.patch(it) { contentType(ContentType.Application.Json); setBody(body) }) }
+        signed(writeUrl(path)) { check(http.patch(it) { contentType(ContentType.Application.Json); setBody(body) }) }
     }
 
     suspend fun putRoom(code: String, room: Room) {
@@ -136,8 +169,9 @@ class Repo(rawBase: String, private val token: (suspend (renew: Boolean) -> Stri
         })
     }
 
-    suspend fun deleteRoom(code: String) {
-        signed(url("rooms/$code")) { check(http.delete(it)) }
+    suspend fun deleteRoom(code: String, hidden: Boolean = false) {
+        if (hidden) patchAll(mapOf("rooms/$code" to null, "secrets/$code" to null))
+        else signed(url("rooms/$code")) { check(http.delete(it)) }
     }
 
     private suspend fun check(r: HttpResponse): String {

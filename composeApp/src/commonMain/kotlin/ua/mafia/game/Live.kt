@@ -1,5 +1,6 @@
 package ua.mafia.game
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -14,8 +15,10 @@ import kotlinx.serialization.json.jsonPrimitive
 class LiveTree {
     private var root: JsonElement = JsonNull
 
-    fun room(): Room? =
-        if (root is JsonNull) null else json.decodeFromJsonElement(Room.serializer(), root)
+    fun <T> value(type: KSerializer<T>): T? =
+        if (root is JsonNull) null else json.decodeFromJsonElement(type, root)
+
+    fun room(): Room? = value(Room.serializer())
 
     /**
      * Подія потоку. [type]: put — замінити значення за шляхом, patch — замінити лише перелічені ключі.
