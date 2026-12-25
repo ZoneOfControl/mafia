@@ -385,7 +385,7 @@ fun ThemedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
     }
     when (look) {
         Look.CASE -> row(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(4.dp)).then(click)
-            .drawBehind { pencilLine(c.accent, size.height - 8.dp.toPx(), true, 2.6f) }.padding(horizontal = 12.dp),
+            .drawBehind { pencilLine(c.accent, size.height - 8.dp.toPx(), true, 2.6f) }.padding(horizontal = 12.dp, vertical = 12.dp),
             TextStyle(fontFamily = f.display, fontWeight = FontWeight.Bold, fontSize = 19.sp, letterSpacing = 1.5.sp), c.accent)
         Look.CINEMA -> row(modifier.heightIn(min = 52.dp).drawBehind {
                 val o = 3.dp.toPx()
