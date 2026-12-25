@@ -14,6 +14,8 @@ private fun urlRoom(): String? = js("new URLSearchParams(window.location.search)
 /** ?p=2 — окремий «гравець» у цій вкладці (щоб перевіряльники Play могли грати кількома вкладками). */
 private fun urlSeat(): String? = js("(function(){ try { var p = new URLSearchParams(window.location.search).get('p'); if (p) sessionStorage.setItem('mafia.seat', p); return sessionStorage.getItem('mafia.seat'); } catch (e) { return null; } })()")
 
+private fun pageHidden(): Boolean = js("document.visibilityState === 'hidden'")
+
 private fun clearUrl(): Unit = js("{ try { history.replaceState(null, '', window.location.pathname); } catch (e) {} }")
 
 /** true — відкрилось системне «Поділитися», false — текст скопійовано. */
@@ -79,5 +81,6 @@ fun main() {
     val pf = WebPlatform()
     val vm = GameViewModel(pf, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     ComposeViewport(document.body!!) { remember { vm }; MafiaApp(vm) }
+    document.addEventListener("visibilitychange", { _ -> vm.setVisible(!pageHidden()) })
     document.getElementById("loading")?.remove()
 }

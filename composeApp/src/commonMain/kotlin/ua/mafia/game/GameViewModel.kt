@@ -49,19 +49,6 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
     private var lastBeat = 0L
     private var advancedPhase = ""
 
-    init {
-        scope.launch { while (isActive) { clock = now(); delay(1000) } }
-        // Повернення в незакінчену гру після перезапуску
-        val last = pf.load("room")
-        val link = pf.startRoom()
-        if (link != null && name.isNotBlank()) join(link)
-        else if (last != null) launchBusy(quiet = true) {
-            val r = repo().getRoom(last)
-            if (r != null && myId in r.players) enter(last) else pf.save("room", null)
-        }
-        checkUpdate()
-    }
-
     private fun repo() = Repo(server)
 
     fun updateName(v: String) { name = v.take(20); pf.save("name", name.trim().ifEmpty { null }) }
@@ -323,26 +310,79 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
 
     // ---------- Синхронізація ----------
 
+    /** Застосунок на екрані. Згорнуту гру через хвилину від'єднуємо, щоб вона не витрачала трафік. */
+    private var visible = true
+    private var hiding: Job? = null
+    private var hiddenAt = 0L
+
+    /** Платформа повідомляє, що гру згорнули або знову відкрили. */
+    fun setVisible(on: Boolean) {
+        if (on == visible) return
+        visible = on
+        hiding?.cancel(); hiding = null
+        if (on) {
+            // Після паузи з'єднання могло тихо померти (телефон «заморожує» згорнуті застосунки) — беремо нове
+            if (code != null && (poll == null || now() - hiddenAt > 10_000)) startPolling()
+            return
+        }
+        hiddenAt = now()
+        hiding = scope.launch {
+            delay(HIDE_MS)
+            poll?.cancel(); poll = null
+        }
+    }
+
+    /** Коли востаннє щось надійшло із сервера: на старих даних гру не рухаємо. */
+    private var lastAlive = 0L
+
     private fun startPolling() {
         poll?.cancel()
+        val c = code ?: return
         poll = scope.launch {
-            while (isActive) {
-                val c = code ?: break
-                try {
-                    val r = repo().getRoom(c)
-                    offline = false
-                    if (r == null) { exit("Кімнату закрито."); break }
-                    if (myId !in r.players) { exit("Тебе прибрали з кімнати."); break }
-                    onRoom(r)
-                    beat(c, r)
-                    tick(c, r)
-                } catch (e: Throwable) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    offline = true
+            launch {
+                while (isActive) {
+                    val r = room
+                    if (r != null && now() - lastAlive < ALIVE_MS) try {
+                        beat(c, r)
+                        tick(c, r)
+                    } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+                    }
+                    delay(1000)
                 }
-                delay(1200)
+            }
+            var fails = 0
+            while (isActive) {
+                var got = false
+                try {
+                    repo().watch(c, { got = true; lastAlive = now() }) { show(it) }
+                } catch (e: Throwable) {
+                    if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+                }
+                fails = if (got) 0 else fails + 1
+                // Потік не працює (мережа його не пропускає або всі з'єднання зайняті) — тимчасово питаємо по-старому
+                val until = now() + if (fails >= 2) 60_000 else 0
+                do {
+                    try {
+                        val r = repo().getRoom(c)
+                        lastAlive = now()
+                        show(r)
+                    } catch (e: Throwable) {
+                        if (e is kotlinx.coroutines.CancellationException && !isActive) throw e
+                        offline = true
+                    }
+                    delay(if (offline) 3000 else 1500)
+                } while (isActive && now() < until)
             }
         }
+    }
+
+    /** Новий стан кімнати із сервера. */
+    private fun show(r: Room?) {
+        offline = false
+        if (r == null) { exit("Кімнату закрито."); return }
+        if (myId !in r.players) { exit("Тебе прибрали з кімнати."); return }
+        onRoom(r)
     }
 
     private fun onRoom(r: Room) {
@@ -375,9 +415,10 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
 
     private suspend fun beat(c: String, r: Room) {
         val t = now()
-        if (t - lastBeat < 5000) return
-        lastBeat = t
+        if (t - lastBeat < BEAT_MS) return
+        lastBeat = t - BEAT_MS + 3000      // не вийшло — спробуємо ще раз за 3 с
         repo().patch(c, mapOf("players/$myId/seen" to JsonPrimitive(t)))
+        lastBeat = t
     }
 
     /** Хто зараз «крутить» гру: власник кімнати, а якщо він зник — найдавніший гравець на зв'язку. */
@@ -389,11 +430,15 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
 
     private suspend fun tick(c: String, r: Room) {
         val t = now()
+        if (!r.game.inGame) advancedPhase = ""
         if (driver(r, t) != myId) return
         if (r.host != myId) repo().patch(c, mapOf("host" to JsonPrimitive(myId)))
         if (Logic.shouldAdvance(r, t) && advancedPhase != r.game.phase) {
-            advancedPhase = r.game.phase
-            writeGame(c, Logic.advance(r, t))
+            // Перед зміною фази беремо найсвіжішу кімнату, щоб не загубити чийсь хід останньої миті
+            val fresh = repo().getRoom(c) ?: return
+            if (fresh.game.phase != r.game.phase || !Logic.shouldAdvance(fresh, t)) return
+            advancedPhase = fresh.game.phase
+            try { writeGame(c, Logic.advance(fresh, t)) } catch (e: Throwable) { advancedPhase = ""; throw e }
         }
     }
 
@@ -553,7 +598,26 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope) {
         launchBusy { writeGame(c, Game(news = "Нова партія! Власник кімнати налаштовує ролі.")) }
     }
 
+    // Стоїть останнім: вхід за посиланням стартує одразу, і всі поля вище вже мають бути готові
+    init {
+        scope.launch { while (isActive) { clock = now(); delay(1000) } }
+        // Повернення в незакінчену гру після перезапуску
+        val last = pf.load("room")
+        val link = pf.startRoom()
+        if (link != null && name.isNotBlank()) join(link)
+        else if (last != null) launchBusy(quiet = true) {
+            val r = repo().getRoom(last)
+            if (r != null && myId in r.players) enter(last) else pf.save("room", null)
+        }
+        checkUpdate()
+    }
+
     companion object {
+        /** Як часто повідомляємо «я на зв'язку». Гравця вважають зниклим після 25 с, тож запас є. */
+        private const val BEAT_MS = 10_000L
+        /** Скільки тримаємо з'єднання після згортання гри. */
+        private const val HIDE_MS = 60_000L
+        private const val ALIVE_MS = 40_000L
         private const val ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
         fun randomId() = (1..12).map { ALPHABET.random() }.joinToString("")
         private fun msgKey(t: Long) = t.toString().padStart(14, '0') + "_" + (1..4).map { ALPHABET.random() }.joinToString("")
@@ -570,18 +634,18 @@ fun Room.canSeeRole(viewer: String, target: String): Boolean {
     if (!g.inGame) return false
     if (viewer == target) return true
     if (settings.human && viewer == narrator) return true
-    val vr = g.role(viewer) ?: return true          // глядач
+    val vr = g.role(viewer) ?: return target in g.dead && settings.openRoles   // глядач знає не більше за місто
     if (!g.alive(viewer)) return true                // загиблі дивляться гру з усіма ролями
     if (vr.isMafia && g.role(target)?.isMafia == true) return true
     if (target in g.dead && settings.openRoles) return true
     return false
 }
 
-/** Чи бачить гравець усе (ведучий, загиблий, глядач). */
+/** Чи бачить гравець усе (ведучий або загиблий; глядач — ні, бо міг би підказувати живим). */
 fun Room.omniscient(viewer: String): Boolean {
     val g = game
     if (!g.inGame) return false
-    return (settings.human && viewer == narrator) || g.role(viewer) == null || !g.alive(viewer)
+    return (settings.human && viewer == narrator) || (g.role(viewer) != null && !g.alive(viewer))
 }
 
 fun Room.readable(viewer: String): List<String> {
@@ -601,7 +665,8 @@ fun Room.writable(viewer: String, ch: String): String? {
     val narr = settings.human && viewer == narrator
     if (narr) return if (ch == Channel.ALL) null else "Ведучий пише в загальний чат."
     val role = g.role(viewer)
-    if (role == null || !g.alive(viewer)) return if (ch == Channel.DEAD) null else "Ти вибув(ла) — пиши в чат вибулих."
+    if (role == null) return "Ти глядач — писатимеш після цієї партії."
+    if (!g.alive(viewer)) return if (ch == Channel.DEAD) null else "Ти вибув(ла) — пиши в чат вибулих."
     return when (ch) {
         Channel.MAFIA -> if (role.isMafia) null else "Цей чат лише для мафії."
         Channel.DEAD -> "Чат вибулих."

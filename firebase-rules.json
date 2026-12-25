@@ -6,7 +6,60 @@
       "$code": {
         ".read": true,
         ".write": true,
-        ".validate": "$code.matches(/^[0-9]{5}$/)"
+        ".validate": "$code.matches(/^[0-9]{5}$/) && newData.hasChildren(['host', 'created'])",
+        "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
+        "host": { ".validate": "newData.isString() && newData.val().length <= 32" },
+        "created": { ".validate": "newData.isNumber()" },
+        "players": {
+          "$id": {
+            ".validate": "$id.length <= 32 && newData.hasChildren(['name', 'joined'])",
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "joined": { ".validate": "newData.isNumber()" },
+            "seen": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "settings": {
+          "$key": { ".validate": "$key.length <= 32 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 32))" }
+        },
+        "game": {
+          "roles": { "$id": { ".validate": "$id.length <= 32 && newData.isString() && newData.val().length <= 32" } },
+          "dead": { "$id": { ".validate": "$id.length <= 32 && newData.isNumber()" } },
+          "night": {
+            "$id": {
+              ".validate": "$id.length <= 32",
+              "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 32" }
+            }
+          },
+          "votes": {
+            "$id": {
+              ".validate": "$id.length <= 32",
+              "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 32" }
+            }
+          },
+          "ready": { "$id": { ".validate": "$id.length <= 32 && newData.isString() && newData.val().length <= 32" } },
+          "nominees": { "$id": { ".validate": "$id.length <= 32 && newData.isBoolean()" } },
+          "notes": {
+            "$id": {
+              ".validate": "$id.length <= 32",
+              "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 1000" }
+            }
+          },
+          "log": { "$key": { ".validate": "$key.length <= 16 && newData.isString() && newData.val().length <= 3000" } },
+          "$field": { ".validate": "$field.length <= 32 && (newData.isBoolean() || newData.isNumber() || (newData.isString() && newData.val().length <= 3000))" }
+        },
+        "chat": {
+          "$msg": {
+            ".validate": "$msg.length <= 40 && newData.hasChildren(['text', 't', 'ch'])",
+            "from": { ".validate": "newData.isString() && newData.val().length <= 32" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "text": { ".validate": "newData.isString() && newData.val().length <= 3000" },
+            "t": { ".validate": "newData.isNumber()" },
+            "ch": { ".validate": "newData.isString() && newData.val().matches(/^(all|mafia|dead|sys)$/)" },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
       }
     },
     "promo": {

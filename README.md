@@ -84,7 +84,7 @@
 - `androidMain`, `desktopMain` (Mac), `wasmJsMain` (браузер) — лише вікно, збереження налаштувань, звуки й оновлення.
 - Тести правил: `composeApp/src/commonTest`, запуск `gradle :composeApp:desktopTest`.
 
-Сервер — Firebase Realtime Database (REST). Пристрій власника кімнати «крутить» гру: перемикає фази за таймером. Якщо він зник зі зв'язку, цю роль автоматично перебирає наступний гравець.
+Сервер — Firebase Realtime Database (REST). Застосунок отримує кімнату один раз, а далі лише зміни (`Live.kt`). Стан безпеки й трафіку — у [docs/firebase-check.md](docs/firebase-check.md). Пристрій власника кімнати «крутить» гру: перемикає фази за таймером. Якщо він зник зі зв'язку, цю роль автоматично перебирає наступний гравець.
 
 Запуск локально: `gradle :composeApp:run` (Mac/ПК), `gradle :composeApp:wasmJsBrowserDevelopmentRun` (браузер).
 
