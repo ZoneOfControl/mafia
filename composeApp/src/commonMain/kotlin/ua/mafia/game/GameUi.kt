@@ -344,7 +344,7 @@ private fun NarratorCard(vm: GameViewModel, r: Room) {
     }
 }
 
-/** Опис нічного ходу для ведучого й глядачів. */
+/** Опис нічного ходу для ведучого й вибулих. */
 private fun actionText(r: Room, act: NightAct, a: Action): String {
     val t = r.nameOf(a.target)
     val t2 = a.target2.takeIf { it.isNotBlank() && it != SKIP }?.let { r.nameOf(it) }

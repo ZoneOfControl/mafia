@@ -1,5 +1,6 @@
 package ua.mafia.game
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -87,6 +88,7 @@ fun main() = application {
         state.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Floating
         pf.save("fullscreen", if (on) "on" else null)
     }
+    LaunchedEffect(state.isMinimized) { vm.setVisible(!state.isMinimized) }
     val full = state.placement == WindowPlacement.Fullscreen
     Window(
         onCloseRequest = ::exitApplication,

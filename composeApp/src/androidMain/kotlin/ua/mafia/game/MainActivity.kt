@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
         setContent { MafiaApp(game.vm) }
     }
 
+    override fun onStart() { super.onStart(); game.vm.setVisible(true) }
+    override fun onStop() { game.vm.setVisible(false); super.onStop() }
+
     override fun onResume() {
         super.onResume()
         game.store.activity = java.lang.ref.WeakReference(this)
