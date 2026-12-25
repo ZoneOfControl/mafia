@@ -42,5 +42,11 @@ jobs:
               last = max([p.get("seen", 0) for p in players.values()] + [room.get("created", 0)])
               if now - last > day:
                   req(f"rooms/{c}", method="DELETE"); removed += 1
+          # Таємні частини прихованих кімнат, яких уже немає
+          secrets = req("secrets", q="&shallow=true") or {}      # спершу вони: кімната завжди старша за свої таємниці
+          alive = req("rooms", q="&shallow=true") or {}
+          for c in secrets:
+              if c not in alive:
+                  req(f"secrets/{c}", method="DELETE")
           print(f"Кімнат: {len(codes)}, видалено покинутих: {removed}")
           PY
