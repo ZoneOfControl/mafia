@@ -63,6 +63,12 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private var open: Room? = null
     private var side = Secrets()
 
+    /** Тренування з ботами: кімнати на сервері немає, усе відбувається лише тут (див. Practice). */
+    var practice by mutableStateOf(false)
+        private set
+    /** Власник натиснув «Почати гру», але гравців замало: пояснюємо, що робити. */
+    var needPlayers by mutableStateOf<String?>(null)
+
     private fun repo() = signed(key)
     private fun signed(k: String) = if (k.isEmpty()) Repo(server) else Repo(server) { renew -> auth.token(k, renew) }
 
@@ -119,7 +125,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         }
         val mine = g.role(myId)?.let { role -> if (role.team.name == g.winner) "Я був(ла) «${role.title}» і переміг(ла)!" else "Я був(ла) «${role.title}»." } ?: ""
         val text = "🎭 Мафія · ${r.name}\n${Logic.winnerText(g.winner)}\n$mine\n\n" + lines.joinToString("\n") +
-            "\n\nЗаходь на реванш: ${WEB_URL}?room=${code ?: ""}"
+            (if (practice) "\n\nГраймо разом: $WEB_URL" else "\n\nЗаходь на реванш: ${WEB_URL}?room=${code ?: ""}")
         val msg = pf.share(text)
         pf.track("share", mapOf("what" to "result"))
         if (msg != null) toast = msg
@@ -264,6 +270,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private fun exit(msg: String? = null) {
         poll?.cancel(); poll = null
         code = null; room = null
+        practice = false; needPlayers = null
         key = ""; myId = deviceId
         hidden = false; open = null; side = Secrets()
         pf.save("room", null)
@@ -272,6 +279,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     }
 
     fun leave() {
+        if (practice) { exit(); return }
         val c = code ?: return
         val r = room
         val myId = myId
@@ -306,6 +314,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private fun canWriteGame(r: Room, id: String) = !r.secure || !r.hidden && (r.host == id || r.settings.human && r.narrator == id)
 
     fun closeRoom() {
+        if (practice) { exit(); return }
         val c = code ?: return
         if (room?.host != myId) return
         val repo = repo()
@@ -329,7 +338,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     fun deleteMyData() {
         confirmDelete = false
         if (busy) return
-        val c = code ?: pf.load("room")
+        val c = code?.takeIf { !practice } ?: pf.load("room")
         exit()
         launchBusy {
             if (c != null) {
@@ -373,6 +382,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     }
 
     fun share() {
+        if (practice) { inviteToApp(); return }
         val c = code ?: return
         val r = room ?: return
         val msg = pf.share("Заходь грати в Мафію! Кімната «${r.name}», код $c\n${WEB_URL}?room=$c")
@@ -410,6 +420,15 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private fun startPolling() {
         poll?.cancel()
         val c = code ?: return
+        if (practice) {
+            poll = scope.launch {
+                while (isActive) {
+                    delay(700)
+                    room?.let { r -> Practice.step(r, myId, now()).let { if (it != r) onRoom(it) } }
+                }
+            }
+            return
+        }
         poll = scope.launch {
             sideScope = this; sideJob = null; sidePath = null
             launch {
@@ -564,7 +583,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
             State.DEFENSE -> sound(Sound.TURN)
             State.OVER -> {
                 sound(Sound.WIN)
-                pf.track("game_finish", mapOf("players" to r.players.size, "winner" to b.winner))
+                if (!practice) pf.track("game_finish", mapOf("players" to r.players.size, "winner" to b.winner))
             }
         } else if (b.dead.size > a.dead.size) sound(Sound.DEATH)
     }
@@ -660,6 +679,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     /** Записати зміну й одразу показати її в себе. [all] — шляхи від кореня бази, а не кімнати. */
     private fun act(changes: Map<String, JsonElement?>, all: Boolean = false, local: (Room) -> Room) {
         val c = code ?: return
+        if (practice) { room = room?.let(local); return }
         val repo = repo()
         room = room?.let(local)
         scope.launch {
@@ -757,7 +777,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         val st = pf.store
         if (st == null) { offer = product; return }
         toast = when {
-            !st.state.value.ready -> "Google Play ще підключається. Спробуй за кілька секунд."
+            !st.state.value.ready -> { st.refresh(); "Google Play ще не відповів. Перевір інтернет і спробуй за кілька секунд." }
             else -> st.buy(product)
         }
     }
@@ -772,7 +792,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         val r = room ?: return
         val c = code ?: return
         if (!isHost) return
-        Logic.startError(r)?.let { error = it; return }
+        Logic.startError(r)?.let { if (r.rolePlayers.size < MIN_PLAYERS) needPlayers = it else error = it; return }
         launchBusy {
             val t = now()
             // Фіксуємо ролі, якими реально граємо, і чистимо чат перед партією
@@ -809,7 +829,19 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         launchBusy { writeGame(c, Logic.toggleDead(r, id)) }
     }
 
+    /** Партія з ботами. Якщо гравець сидів сам у своїй кімнаті, вона закривається. */
+    fun startPractice() {
+        if (busy) return
+        if (code != null && !practice) leave()
+        practice = true
+        code = ""
+        room = Practice.start(myId, name.trim().ifEmpty { "Гравець" }, room?.settings?.theme ?: Look.random(ownsThemes).key, now())
+        pf.track("practice_start")
+        startPolling()
+    }
+
     fun newGame() {
+        if (practice) { startPractice(); return }
         val c = code ?: return
         if (!isHost) return
         val r = room ?: return

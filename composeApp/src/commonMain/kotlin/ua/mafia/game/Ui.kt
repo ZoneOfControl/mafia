@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TheaterComedy
 import androidx.compose.material.icons.filled.VolumeOff
@@ -130,10 +131,30 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
     }
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
     vm.offer?.let { OfferDialog(vm, it) }
+    vm.needPlayers?.let { NeedPlayersDialog(vm, it) }
     if (vm.confirmDelete) DeleteDataDialog(vm)
     if (vm.showSettings) SettingsDialog(vm)
     if (vm.showFeedback) FeedbackDialog(vm)
     if (vm.showOnboarding && vm.termsPending == null && vm.error == null) OnboardingDialog(vm)
+}
+
+/** «Почати гру» натиснули, а гравців замало: кличемо друзів або граємо з ботами. */
+@Composable
+private fun NeedPlayersDialog(vm: GameViewModel, why: String) {
+    val alone = vm.room?.players?.size == 1
+    AlertDialog(
+        onDismissRequest = { vm.needPlayers = null },
+        title = { Text("Ще замало гравців") },
+        text = {
+            Text("$why Надішли друзям код кімнати ${vm.code}." +
+                if (alone) "\n\nХочеш спробувати сам? Зіграй із ботами. Ця кімната тоді закриється." else "")
+        },
+        confirmButton = { TextButton({ vm.needPlayers = null; vm.share() }) { Text("Запросити друзів") } },
+        dismissButton = {
+            if (alone) TextButton({ vm.needPlayers = null; vm.startPractice() }) { Text("Гра з ботами") }
+            else TextButton({ vm.needPlayers = null }) { Text("Закрити") }
+        },
+    )
 }
 
 @Composable
@@ -280,7 +301,7 @@ private fun MenuScreen(vm: GameViewModel) {
             ) { Icon(Icons.Filled.TheaterComedy, null, Modifier.size(56.dp), tint = Palette.gold) }
             Spacer(Modifier.height(16.dp))
             Text("МАФІЯ", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Palette.gold, letterSpacing = 6.sp)
-            Text("Онлайн-гра для компанії друзів", color = Palette.muted)
+            Text("Онлайн-гра для компанії друзів", color = Palette.muted, textAlign = TextAlign.Center)
             Spacer(Modifier.height(32.dp))
 
             OutlinedTextField(
@@ -316,6 +337,12 @@ private fun MenuScreen(vm: GameViewModel) {
                     Icon(Icons.AutoMirrored.Filled.Login, null); Spacer(Modifier.width(6.dp)); Text("Увійти")
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(vm::startPractice, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !vm.busy) {
+                Icon(Icons.Filled.SmartToy, null); Spacer(Modifier.width(8.dp)); Text("Гра з ботами")
+            }
+            Text("Спробуй гру самостійно, без друзів та інтернету.", color = Palette.muted,
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             if (vm.busy) CircularProgressIndicator(Modifier.padding(top = 24.dp))
             Spacer(Modifier.height(32.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

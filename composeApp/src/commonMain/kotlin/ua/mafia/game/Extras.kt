@@ -191,6 +191,7 @@ fun SettingsDialog(vm: GameViewModel) {
 @Composable
 fun FeedbackDialog(vm: GameViewModel) {
     var text by remember { mutableStateOf("") }
+    var empty by remember { mutableStateOf(false) }
     val close = { vm.showFeedback = false }
     fun body() = text.trim() + "\n\n— Мафія ${BuildInfo.VERSION_NAME}, ${vm.pf.label}"
     AlertDialog(
@@ -201,21 +202,24 @@ fun FeedbackDialog(vm: GameViewModel) {
                 Text("Що сподобалось, що заважає, яку роль чи функцію додати? Напиши — я читаю кожне повідомлення.",
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(text, { text = it.take(1000) }, Modifier.fillMaxWidth().heightIn(min = 120.dp),
-                    label = { Text("Твій відгук") }, minLines = 4)
+                OutlinedTextField(text, { text = it.take(1000); empty = false }, Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                    label = { Text("Твій відгук") }, minLines = 4, isError = empty,
+                    supportingText = if (empty) ({ Text("Спершу напиши кілька слів.") }) else null)
                 Spacer(Modifier.height(10.dp))
                 Text("Надіслати через:", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({
+                        if (text.isBlank()) { empty = true; return@OutlinedButton }
                         vm.pf.openUrl("$AUTHOR_TG?text=" + ("Відгук про Мафію:\n" + body()).encodeUrl())
                         vm.pf.track("feedback", mapOf("via" to "telegram")); close()
-                    }, enabled = text.isNotBlank()) { Text("Telegram") }
+                    }) { Text("Telegram") }
                     OutlinedButton({
+                        if (text.isBlank()) { empty = true; return@OutlinedButton }
                         vm.pf.openUrl("$REPO_URL/issues/new?title=" + text.trim().lineSequence().first().take(60).encodeUrl() +
                             "&body=" + body().encodeUrl())
                         vm.pf.track("feedback", mapOf("via" to "github")); close()
-                    }, enabled = text.isNotBlank()) { Text("GitHub") }
+                    }) { Text("GitHub") }
                 }
                 vm.pf.storeUrl?.let { url ->
                     Spacer(Modifier.height(10.dp))

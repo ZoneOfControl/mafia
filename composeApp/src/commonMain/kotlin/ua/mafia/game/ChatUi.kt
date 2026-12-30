@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -142,11 +144,13 @@ private fun Message(r: Room, m: Msg, me: String, hidden: Boolean, onToggleMute: 
 @Composable
 private fun ChatInput(vm: GameViewModel, r: Room, ch: String, text: String, onText: (String) -> Unit) {
     val blocked = r.writable(vm.myId, ch)
-    fun send() { if (blocked == null && text.isNotBlank()) { vm.send(text, ch); onText("") } }
+    val focus = remember { FocusRequester() }
+    // Порожнє повідомлення не надсилаємо, але кнопка однаково відгукується: ставить курсор у поле
+    fun send() { if (blocked == null) { if (text.isNotBlank()) { vm.send(text, ch); onText("") } else focus.requestFocus() } }
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value = text, onValueChange = { onText(it.take(500)) },
-            modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
+            modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) { send(); true } else false
             },
             enabled = blocked == null,
@@ -157,7 +161,7 @@ private fun ChatInput(vm: GameViewModel, r: Room, ch: String, text: String, onTe
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),
         )
-        IconButton(::send, enabled = blocked == null && text.isNotBlank()) {
+        IconButton(::send, enabled = blocked == null) {
             Icon(Icons.AutoMirrored.Filled.Send, "Надіслати", tint = if (blocked == null) channelColor(ch) else Palette.muted)
         }
     }

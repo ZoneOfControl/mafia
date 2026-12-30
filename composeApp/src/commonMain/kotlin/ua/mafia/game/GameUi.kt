@@ -68,7 +68,7 @@ private fun phaseTitle(g: Game) = when (g.state) {
     State.DAY -> "День ${g.round}"
     State.VOTE -> "Голосування · день ${g.round}"
     State.DEFENSE -> "Захист · день ${g.round}"
-    State.REVOTE -> "Переголосування · день ${g.round}"
+    State.REVOTE -> "Друге голосування · день ${g.round}"
     else -> "Гра закінчена"
 }
 
@@ -92,7 +92,7 @@ private fun nextLabel(g: Game) = when (g.state) {
 fun GameScreen(vm: GameViewModel, r: Room) {
     val g = r.game
     RoomFrame(header = {
-        RoomTopBar(vm, r, phaseTitle(g), "${r.name} · кімната ${vm.code}") {
+        RoomTopBar(vm, r, phaseTitle(g), if (vm.practice) "Тренування з ботами" else "Кімната ${vm.code} · ${r.name}") {
             if (g.inGame) TimerChip(g.phaseEnd - vm.clock, r.settings.human)
         }
     }, body = { TwoPane(r, vm.myId, "Гра", main = { GameMain(vm, r) }, chat = { Chat(vm, r) }) })
@@ -453,7 +453,7 @@ private fun OverCard(vm: GameViewModel, r: Room) {
             }
             Spacer(Modifier.height(6.dp))
             if (vm.isHost) ThemedButton(vm::newGame) {
-                Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text("Нова гра в цій кімнаті")
+                Icon(Icons.Filled.Replay, null); Spacer(Modifier.width(8.dp)); Text(if (vm.practice) "Зіграти ще раз" else "Нова гра в цій кімнаті")
             } else Text("Нову партію почне ${r.nameOf(r.host)}.", color = Palette.muted)
             ThemedLink("Вийти з кімнати", vm::leave)
         }

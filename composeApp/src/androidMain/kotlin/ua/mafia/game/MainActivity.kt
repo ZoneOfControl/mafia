@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import android.widget.Toast
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -84,9 +85,9 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override fun share(text: String): String? {
-        app.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+        open(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
-        }, "Запросити").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }, "Запросити"))
         return null
     }
 
@@ -116,7 +117,13 @@ class AndroidPlatform(private val app: Application) : Platform {
     }
 
     override fun openUrl(url: String) {
-        app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
+    /** Відкрити інший застосунок. Якщо відкривати нема чим (немає браузера), кажемо про це, а не падаємо. */
+    private fun open(intent: Intent) {
+        runCatching { app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Toast.makeText(app, "На пристрої немає застосунку, який це відкриє.", Toast.LENGTH_LONG).show() }
     }
 }
 
