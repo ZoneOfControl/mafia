@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.HowToVote
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Share
@@ -109,6 +110,7 @@ private fun GameMain(vm: GameViewModel, r: Room) {
     val g = r.game
     val me = vm.myId
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (vm.practice) TipCard(Practice.tip(g, me))
         NewsCard(g)
         if (g.state == State.OVER) OverCard(vm, r)
         else {
@@ -119,6 +121,19 @@ private fun GameMain(vm: GameViewModel, r: Room) {
         NotesCard(r, me)
         PlayersCard(vm, r)
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Гра з ботами: що робити зараз. */
+@Composable
+private fun TipCard(text: String) = Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = Palette.gold.copy(alpha = .16f)) {
+    Row(Modifier.padding(12.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Lightbulb, null, tint = Palette.gold)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("Що робити зараз", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
