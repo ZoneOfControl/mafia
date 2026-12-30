@@ -11,8 +11,8 @@ plugins {
 }
 
 // Версія — одна на всі платформи. Щоб гравцям прийшло оновлення, збільш обидва числа.
-val appVersionCode = 20
-val appVersionName = "1.9.1"
+val appVersionCode = 21
+val appVersionName = "1.9.2"
 
 // Адресу Firebase "вшиваємо" при збірці: gradle ... -PmafiaServer=https://...
 val defaultServer = (project.findProperty("mafiaServer") as String?)?.trim() ?: ""

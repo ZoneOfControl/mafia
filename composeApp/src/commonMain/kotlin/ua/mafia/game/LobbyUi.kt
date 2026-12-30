@@ -74,7 +74,9 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
     var rules by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Довге слово («Голосування») на вузькому екрані великим шрифтом розривалося б посередині
+            val long = title.split(' ').any { it.length > 9 }
+            Text(title, style = if (long) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         extra()
@@ -89,7 +91,7 @@ fun RoomTopBar(vm: GameViewModel, r: Room, title: String, subtitle: String, extr
                 DropdownMenuItem({ Text("Відгук і ідеї") }, { menu = false; vm.showFeedback = true })
                 DropdownMenuItem({ Text("Вийти з кімнати") }, { menu = false; vm.leave() },
                     leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null) })
-                if (vm.isHost) DropdownMenuItem({ Text("Закрити кімнату для всіх", color = Palette.red) }, { menu = false; vm.closeRoom() })
+                if (vm.isHost && !vm.practice) DropdownMenuItem({ Text("Закрити кімнату для всіх", color = Palette.red) }, { menu = false; vm.closeRoom() })
                 DropdownMenuItem({ Text("Видалити мої дані", color = Palette.red) }, { menu = false; vm.confirmDelete = true })
             }
         }
@@ -204,7 +206,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
             if (host && !owned) {
                 Spacer(Modifier.height(2.dp))
                 if (shop != null) {
-                    Button({ vm.lockedTheme() }, Modifier.fillMaxWidth(), enabled = shop.ready) {
+                    Button({ vm.lockedTheme() }, Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(shop.prices[THEMES_PRODUCT]?.let { "Відкрити 3 нуарні теми — $it" } ?: "Відкрити 3 нуарні теми")
@@ -296,7 +298,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
             if (host && !owned) {
                 Spacer(Modifier.height(4.dp))
                 if (shop != null) {
-                    Button({ vm.locked(ROLES_PRODUCT) }, Modifier.fillMaxWidth(), enabled = shop.ready) {
+                    Button({ vm.locked(ROLES_PRODUCT) }, Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(shop.prices[ROLES_PRODUCT]?.let { "Відкрити розширені ролі — $it" } ?: "Відкрити розширені ролі")
@@ -335,7 +337,7 @@ private fun LobbyMain(vm: GameViewModel, r: Room) {
 
         if (host) {
             if (err != null) Text(err, color = Palette.red, style = MaterialTheme.typography.bodyMedium)
-            ThemedButton(vm::start, Modifier.fillMaxWidth(), enabled = err == null && !vm.busy) {
+            ThemedButton(vm::start, Modifier.fillMaxWidth(), enabled = !vm.busy) {
                 Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Почати гру")
             }
         } else {

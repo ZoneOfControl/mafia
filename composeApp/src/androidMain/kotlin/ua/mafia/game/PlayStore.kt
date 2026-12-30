@@ -66,7 +66,12 @@ class PlayStore(private val app: Application, private val prefs: android.content
     }
 
     override fun refresh() {
-        if (!client.isReady) return
+        if (!client.isReady) {
+            if (client.connectionState == BillingClient.ConnectionState.DISCONNECTED) connect()
+            return
+        }
+        // Товари не завантажилися одразу (не було інтернету) — пробуємо ще
+        if (details.isEmpty()) loadProduct()
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, list ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) handle(list, full = true)
         }
