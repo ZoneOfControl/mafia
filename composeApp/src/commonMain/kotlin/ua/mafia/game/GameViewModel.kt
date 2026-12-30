@@ -67,7 +67,9 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     var practice by mutableStateOf(false)
         private set
     /** Власник натиснув «Почати гру», але гравців замало: пояснюємо, що робити. */
-    var needPlayers by mutableStateOf<String?>(null)
+    var needPlayers by mutableStateOf(false)
+    /** Показати пояснення перед грою з ботами. */
+    var practiceIntro by mutableStateOf(false)
 
     private fun repo() = signed(key)
     private fun signed(k: String) = if (k.isEmpty()) Repo(server) else Repo(server) { renew -> auth.token(k, renew) }
@@ -270,7 +272,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
     private fun exit(msg: String? = null) {
         poll?.cancel(); poll = null
         code = null; room = null
-        practice = false; needPlayers = null
+        practice = false; needPlayers = false
         key = ""; myId = deviceId
         hidden = false; open = null; side = Secrets()
         pf.save("room", null)
@@ -792,7 +794,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
         val r = room ?: return
         val c = code ?: return
         if (!isHost) return
-        Logic.startError(r)?.let { if (r.rolePlayers.size < MIN_PLAYERS) needPlayers = it else error = it; return }
+        Logic.startError(r)?.let { if (r.rolePlayers.size < MIN_PLAYERS) needPlayers = true else error = it; return }
         launchBusy {
             val t = now()
             // Фіксуємо ролі, якими реально граємо, і чистимо чат перед партією
@@ -831,6 +833,7 @@ class GameViewModel(val pf: Platform, private val scope: CoroutineScope, authHos
 
     /** Партія з ботами. Якщо гравець сидів сам у своїй кімнаті, вона закривається. */
     fun startPractice() {
+        practiceIntro = false
         if (busy) return
         if (code != null && !practice) leave()
         practice = true

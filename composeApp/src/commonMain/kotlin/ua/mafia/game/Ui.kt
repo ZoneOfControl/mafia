@@ -2,6 +2,7 @@ package ua.mafia.game
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,10 @@ import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HowToVote
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +78,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -131,7 +138,8 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
     }
     if (vm.termsPending != null) TermsDialog(onAccept = vm::acceptTerms, onDecline = vm::declineTerms)
     vm.offer?.let { OfferDialog(vm, it) }
-    vm.needPlayers?.let { NeedPlayersDialog(vm, it) }
+    if (vm.needPlayers) NeedPlayersDialog(vm)
+    if (vm.practiceIntro) PracticeDialog(vm)
     if (vm.confirmDelete) DeleteDataDialog(vm)
     if (vm.showSettings) SettingsDialog(vm)
     if (vm.showFeedback) FeedbackDialog(vm)
@@ -140,20 +148,62 @@ private fun MafiaRoot(vm: GameViewModel, look: Look, night: Boolean) {
 
 /** «Почати гру» натиснули, а гравців замало: кличемо друзів або граємо з ботами. */
 @Composable
-private fun NeedPlayersDialog(vm: GameViewModel, why: String) {
-    val alone = vm.room?.players?.size == 1
+private fun NeedPlayersDialog(vm: GameViewModel) {
+    val r = vm.room ?: return
+    val n = r.players.size
+    val need = MIN_PLAYERS - r.rolePlayers.size
     AlertDialog(
-        onDismissRequest = { vm.needPlayers = null },
-        title = { Text("Ще замало гравців") },
+        onDismissRequest = { vm.needPlayers = false },
+        icon = { Icon(Icons.Filled.Groups, null, Modifier.size(40.dp), tint = Palette.gold) },
+        title = { Text("Недостатньо гравців", textAlign = TextAlign.Center) },
         text = {
-            Text("$why Надішли друзям код кімнати ${vm.code}." +
-                if (alone) "\n\nХочеш спробувати сам? Зіграй із ботами. Ця кімната тоді закриється." else "")
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text((if (n == 1) "Ти тут поки сам(а)." else "Зараз у кімнаті ${playersText(n)}.") +
+                    " Щоб почати, потрібно ще щонайменше $need.")
+                Spacer(Modifier.height(16.dp))
+                Button({ vm.needPlayers = false; vm.share() }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Icon(Icons.Filled.Share, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Покликати друзів")
+                }
+                // З друзями в кімнаті ботів не пропонуємо: гра з ботами — лише для одного
+                if (n == 1) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton({ vm.needPlayers = false; vm.practiceIntro = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Palette.gold), border = BorderStroke(2.dp, Palette.gold)) {
+                        Icon(Icons.Filled.SmartToy, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Зіграти з ботами")
+                    }
+                }
+            }
         },
-        confirmButton = { TextButton({ vm.needPlayers = null; vm.share() }) { Text("Запросити друзів") } },
-        dismissButton = {
-            if (alone) TextButton({ vm.needPlayers = null; vm.startPractice() }) { Text("Гра з ботами") }
-            else TextButton({ vm.needPlayers = null }) { Text("Закрити") }
+        confirmButton = { TextButton({ vm.needPlayers = false }) { Text("Закрити") } },
+    )
+}
+
+/** Перед грою з ботами: що це й що робити. */
+@Composable
+private fun PracticeDialog(vm: GameViewModel) {
+    @Composable fun Step(icon: ImageVector, title: String, text: String) =
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Icon(icon, null, Modifier.size(24.dp), tint = Palette.gold)
+            Spacer(Modifier.width(12.dp))
+            Column { Text(title, fontWeight = FontWeight.Bold); Text(text, style = MaterialTheme.typography.bodyMedium) }
+        }
+    AlertDialog(
+        onDismissRequest = { vm.practiceIntro = false },
+        icon = { Icon(Icons.Filled.SmartToy, null, Modifier.size(40.dp), tint = Palette.gold) },
+        title = { Text("Гра з ботами", textAlign = TextAlign.Center) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Ти граєш проти програми: ти і ${Practice.BOTS} ботів. Двоє з вас — мафія, решта її шукає.")
+                Spacer(Modifier.height(8.dp))
+                Step(Icons.Filled.Bedtime, "Ніч", "Натисни на гравця, якщо твоя роль має хід.")
+                Step(Icons.Filled.WbSunny, "День", "Почитай у чаті, кого підозрюють боти.")
+                Step(Icons.Filled.HowToVote, "Голосування", "Натисни на того, кого вважаєш мафією.")
+                Text("Зверху завжди буде підказка, що робити зараз." + if (vm.room != null) " Твоя кімната закриється." else "",
+                    Modifier.padding(top = 8.dp), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+            }
         },
+        confirmButton = { Button(vm::startPractice) { Text("Почати") } },
+        dismissButton = { TextButton({ vm.practiceIntro = false }) { Text("Скасувати") } },
     )
 }
 
@@ -338,10 +388,10 @@ private fun MenuScreen(vm: GameViewModel) {
                 }
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(vm::startPractice, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !vm.busy) {
+            OutlinedButton({ vm.practiceIntro = true }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !vm.busy) {
                 Icon(Icons.Filled.SmartToy, null); Spacer(Modifier.width(8.dp)); Text("Гра з ботами")
             }
-            Text("Спробуй гру самостійно, без друзів та інтернету.", color = Palette.muted,
+            Text("Ти і ${Practice.BOTS} ботів. Друзі та інтернет не потрібні.", color = Palette.muted,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             if (vm.busy) CircularProgressIndicator(Modifier.padding(top = 24.dp))
             Spacer(Modifier.height(32.dp))

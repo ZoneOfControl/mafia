@@ -8,7 +8,7 @@ import kotlin.random.Random
  */
 object Practice {
     private val NAMES = listOf("Олена", "Тарас", "Марко", "Софія", "Богдан", "Ірина", "Назар", "Дарина", "Юрко", "Соломія")
-    private const val BOTS = 6
+    const val BOTS = 6
     /** Скільки фаза триває, перш ніж боти почнуть діяти: щоб гравець устиг прочитати новину. */
     private const val PAUSE_MS = 2_500L
     /** Скільки боти обговорюють день, перш ніж погодитися голосувати. */
@@ -51,6 +51,38 @@ object Practice {
             State.NIGHT -> nightMove(r, id, me, now, rnd)?.let { r.copy(game = g.copy(night = g.night + (id to it))) } ?: r
             State.VOTE, State.REVOTE -> r.copy(game = g.copy(votes = g.votes + (id to Action(g.phase, voteFor(r, id, me, rnd)))))
             else -> r.copy(game = g.copy(ready = g.ready + (id to g.phase)))
+        }
+    }
+
+    /** Підказка для новачка: що робити просто зараз. */
+    fun tip(g: Game, me: String): String {
+        val mafia = g.role(me)?.isMafia == true
+        val done = me in Logic.actors(g) && Logic.done(g, me)
+        return when {
+            g.state == State.OVER -> "Партію закінчено. Нижче видно, хто ким був. Можна зіграти ще раз або покликати друзів."
+            !g.alive(me) -> "Ти вибув(ла), тож натискати нічого не треба. Тепер ти бачиш усі ролі, а боти дограють самі."
+            g.state == State.NIGHT -> when {
+                g.actOf(me) == NightAct.NONE -> "Уночі твоя роль спить. Нічого не натискай, ранок настане за кілька секунд."
+                done -> "Хід зроблено. Чекай ранку: боти закінчують свої ходи."
+                else -> when (g.actOf(me)) {
+                    NightAct.KILL -> "Ти мафія. Натисни нижче на того, кого хочеш прибрати."
+                    NightAct.CHECK_SHERIFF_AND_KILL -> "Ти Дон, головний у мафії. Нижче обери двох: кого прибрати й кого перевірити, чи це не Шериф."
+                    NightAct.HEAL -> "Ти Лікар. Натисни нижче на того, кого хочеш урятувати цієї ночі. Можна й на себе."
+                    NightAct.CHECK_MAFIA -> "Ти Шериф. Натисни нижче на гравця, і вранці дізнаєшся, чи він мафія."
+                    else -> "Натисни нижче на гравця, до якого йде твоя роль."
+                }
+            }
+            g.state == State.DAY -> if (done) "Чекай: зараз почнеться голосування."
+                else "Прочитай чат: боти пишуть, кого підозрюють. " +
+                    (if (mafia) "Не видай себе! " else "") +
+                    "Потім натисни «Готовий(а) до голосування»."
+            g.state == State.VOTE || g.state == State.REVOTE -> when {
+                done -> "Голос зараховано. Чекай, поки проголосують боти."
+                mafia -> "Натисни нижче на того, кого хочеш вигнати. Твоя ціль — прибрати мирних."
+                else -> "Натисни нижче на того, кого вважаєш мафією. Хто набере найбільше голосів, той вибуде."
+            }
+            me in g.nominees && !done -> "Проти тебе багато голосів. Напиши щось у чат на свій захист і натисни кнопку нижче."
+            else -> "Нічия. Підозрювані захищаються, за мить голосуємо ще раз."
         }
     }
 
